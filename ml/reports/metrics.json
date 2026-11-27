@@ -1,0 +1,271 @@
+{
+  "evaluation_status": "optimistic_not_trustworthy_public_only",
+  "has_own_webcam_test": false,
+  "min_hands_filter": 1,
+  "train_samples_raw": 382,
+  "train_samples_augmented": 1910,
+  "test_samples": 96,
+  "epochs_trained": 122,
+  "models": {
+    "random_forest": {
+      "accuracy": 0.4271
+    },
+    "sklearn_mlp": {
+      "accuracy": 0.4688
+    },
+    "keras_mlp": {
+      "accuracy": 0.6979,
+      "mean_confidence_correct": 0.9381,
+      "mean_confidence_wrong": 0.7819
+    }
+  },
+  "per_class": {
+    "A": {
+      "precision": 0.6,
+      "recall": 0.75,
+      "f1": 0.6667,
+      "support": 4
+    },
+    "B": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1": 0.75,
+      "support": 4
+    },
+    "C": {
+      "precision": 0.7143,
+      "recall": 1.0,
+      "f1": 0.8333,
+      "support": 5
+    },
+    "D": {
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75,
+      "support": 5
+    },
+    "E": {
+      "precision": 0.5,
+      "recall": 0.3333,
+      "f1": 0.4,
+      "support": 6
+    },
+    "F": {
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "f1": 0.6667,
+      "support": 3
+    },
+    "G": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 3
+    },
+    "I": {
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "support": 4
+    },
+    "K": {
+      "precision": 0.8,
+      "recall": 0.8,
+      "f1": 0.8,
+      "support": 5
+    },
+    "L": {
+      "precision": 0.7143,
+      "recall": 1.0,
+      "f1": 0.8333,
+      "support": 5
+    },
+    "M": {
+      "precision": 0.3333,
+      "recall": 1.0,
+      "f1": 0.5,
+      "support": 1
+    },
+    "N": {
+      "precision": 0.375,
+      "recall": 1.0,
+      "f1": 0.5455,
+      "support": 3
+    },
+    "O": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 2
+    },
+    "P": {
+      "precision": 0.8,
+      "recall": 1.0,
+      "f1": 0.8889,
+      "support": 4
+    },
+    "Q": {
+      "precision": 0.3333,
+      "recall": 0.4,
+      "f1": 0.3636,
+      "support": 5
+    },
+    "R": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 4
+    },
+    "S": {
+      "precision": 0.7143,
+      "recall": 0.8333,
+      "f1": 0.7692,
+      "support": 6
+    },
+    "T": {
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75,
+      "support": 5
+    },
+    "U": {
+      "precision": 1.0,
+      "recall": 0.8182,
+      "f1": 0.9,
+      "support": 11
+    },
+    "V": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 1
+    },
+    "W": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 3
+    },
+    "X": {
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "f1": 0.6667,
+      "support": 3
+    },
+    "Z": {
+      "precision": 0.6667,
+      "recall": 0.5,
+      "f1": 0.5714,
+      "support": 4
+    }
+  },
+  "weak_letters_f1_below_0_75": [
+    {
+      "label": "A",
+      "f1": 0.6667,
+      "support": 4
+    },
+    {
+      "label": "E",
+      "f1": 0.4,
+      "support": 6
+    },
+    {
+      "label": "F",
+      "f1": 0.6667,
+      "support": 3
+    },
+    {
+      "label": "I",
+      "f1": 0.6667,
+      "support": 4
+    },
+    {
+      "label": "M",
+      "f1": 0.5,
+      "support": 1
+    },
+    {
+      "label": "N",
+      "f1": 0.5455,
+      "support": 3
+    },
+    {
+      "label": "O",
+      "f1": 0.0,
+      "support": 2
+    },
+    {
+      "label": "Q",
+      "f1": 0.3636,
+      "support": 5
+    },
+    {
+      "label": "R",
+      "f1": 0.0,
+      "support": 4
+    },
+    {
+      "label": "X",
+      "f1": 0.6667,
+      "support": 3
+    },
+    {
+      "label": "Z",
+      "f1": 0.5714,
+      "support": 4
+    }
+  ],
+  "top_confused_pairs": [
+    {
+      "true": "R",
+      "predicted": "N",
+      "count": 4
+    },
+    {
+      "true": "E",
+      "predicted": "Q",
+      "count": 2
+    },
+    {
+      "true": "I",
+      "predicted": "L",
+      "count": 2
+    },
+    {
+      "true": "Q",
+      "predicted": "S",
+      "count": 2
+    },
+    {
+      "true": "U",
+      "predicted": "A",
+      "count": 2
+    },
+    {
+      "true": "Z",
+      "predicted": "M",
+      "count": 2
+    },
+    {
+      "true": "A",
+      "predicted": "Z",
+      "count": 1
+    },
+    {
+      "true": "B",
+      "predicted": "O",
+      "count": 1
+    },
+    {
+      "true": "D",
+      "predicted": "C",
+      "count": 1
+    },
+    {
+      "true": "D",
+      "predicted": "P",
+      "count": 1
+    }
+  ]
+}

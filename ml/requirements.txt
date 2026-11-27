@@ -10,3 +10,6 @@ umap-learn
 jupyter
 kaggle
 tqdm
+tf2onnx
+onnx
+onnxruntime
