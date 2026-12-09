@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: signsetu-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py migrate && python manage.py collectstatic --noinput
+    startCommand: gunicorn core.wsgi:application --bind 0.0.0.0:$PORT --workers 2
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ALLOWED_HOSTS
+        value: .onrender.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://your-frontend.vercel.app
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://your-frontend.vercel.app
+      - key: WRITE_TOKEN
+        sync: false
+      - key: EXPORT_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: signsetu-db
+          property: connectionString
+
+databases:
+  - name: signsetu-db
+    plan: free

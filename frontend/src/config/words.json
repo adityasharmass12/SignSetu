@@ -1,0 +1,17 @@
+{
+  "words": [
+    "hello",
+    "yes",
+    "no",
+    "help",
+    "water",
+    "food",
+    "good",
+    "please",
+    "idle"
+  ],
+  "idle_label": "idle",
+  "sequence_length": 30,
+  "sample_fps": 15,
+  "frame_dim": 135
+}

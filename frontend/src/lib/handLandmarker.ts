@@ -1,42 +1,72 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision'
 
-const WASM_URL =
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm'
-const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
+export const SHARED_HAND_LANDMARKER_OPTIONS = {
+  runningMode: 'VIDEO' as const,
+  numHands: 2,
+  minHandDetectionConfidence: 0.5,
+  minHandPresenceConfidence: 0.5,
+  minTrackingConfidence: 0.5,
+}
 
 let landmarkerPromise: Promise<HandLandmarker> | null = null
+let loadedLandmarker: HandLandmarker | null = null
 
 async function createHandLandmarker(): Promise<HandLandmarker> {
-  const vision = await FilesetResolver.forVisionTasks(WASM_URL)
+  if (typeof WebAssembly !== 'object') {
+    throw new Error('WebAssembly is not supported in this browser.')
+  }
+
+  const base = import.meta.env.BASE_URL
+  const wasmUrl = `${base}mediapipe/wasm`
+  const modelUrl = `${base}mediapipe/hand_landmarker.task`
+
+  const vision = await FilesetResolver.forVisionTasks(wasmUrl)
 
   try {
     return await HandLandmarker.createFromOptions(vision, {
       baseOptions: {
-        modelAssetPath: MODEL_URL,
+        modelAssetPath: modelUrl,
         delegate: 'GPU',
       },
-      runningMode: 'VIDEO',
-      numHands: 2,
+      ...SHARED_HAND_LANDMARKER_OPTIONS,
     })
   } catch {
-    return await HandLandmarker.createFromOptions(vision, {
-      baseOptions: {
-        modelAssetPath: MODEL_URL,
-        delegate: 'CPU',
-      },
-      runningMode: 'VIDEO',
-      numHands: 2,
-    })
+    try {
+      return await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: modelUrl,
+          delegate: 'CPU',
+        },
+        ...SHARED_HAND_LANDMARKER_OPTIONS,
+      })
+    } catch (cpuErr) {
+      const detail = cpuErr instanceof Error ? cpuErr.message : String(cpuErr)
+      throw new Error(
+        `WebGL and WebAssembly hand tracking failed to initialize: ${detail}`
+      )
+    }
   }
 }
 
 export function getHandLandmarker(): Promise<HandLandmarker> {
   if (!landmarkerPromise) {
-    landmarkerPromise = createHandLandmarker().catch((err) => {
-      landmarkerPromise = null
-      throw err
-    })
+    landmarkerPromise = createHandLandmarker()
+      .then((landmarker) => {
+        loadedLandmarker = landmarker
+        return landmarker
+      })
+      .catch((err) => {
+        landmarkerPromise = null
+        loadedLandmarker = null
+        throw err
+      })
   }
   return landmarkerPromise
+}
+
+export function resetHandLandmarker(landmarker: HandLandmarker): void {
+  if (loadedLandmarker !== landmarker) return
+  landmarkerPromise = null
+  loadedLandmarker = null
+  landmarker.close()
 }

@@ -9,12 +9,13 @@ import pandas as pd
 from mediapipe.tasks import python as mp_tasks
 from mediapipe.tasks.python import vision
 
+from letters_config import format_accepted_hands, is_hand_count_accepted, load_letters_config
 from normalize import TOTAL_FEATURE_SIZE, ensure_hand_landmarker_model, normalize_landmarks
 
 ML_DIR = Path(__file__).resolve().parent
 OUTPUT_CSV = ML_DIR / "data" / "own_samples.csv"
 FEATURE_COLS = [f"f{i}" for i in range(TOTAL_FEATURE_SIZE)]
-CSV_HEADER = ["label", "source_file", "n_hands", *FEATURE_COLS]
+CSV_HEADER = ["label", "session_id", "n_hands", *FEATURE_COLS]
 SAMPLE_INTERVAL_SEC = 0.1
 
 
@@ -46,13 +47,16 @@ def draw_landmarks(frame, hand_landmarks) -> None:
 def main() -> None:
     OUTPUT_CSV.parent.mkdir(parents=True, exist_ok=True)
     counts = load_counts(OUTPUT_CSV)
+    letters_cfg = load_letters_config()
 
     model_path = ensure_hand_landmarker_model()
     options = vision.HandLandmarkerOptions(
         base_options=mp_tasks.BaseOptions(model_asset_path=str(model_path)),
         running_mode=vision.RunningMode.VIDEO,
         num_hands=2,
-        min_hand_detection_confidence=0.3,
+        min_hand_detection_confidence=0.5,
+        min_hand_presence_confidence=0.5,
+        min_tracking_confidence=0.5,
     )
 
     cap = cv2.VideoCapture(0)
@@ -88,7 +92,16 @@ def main() -> None:
             draw_landmarks(frame, result.hand_landmarks)
 
             now = time.monotonic()
-            if recording and n_hands > 0 and (now - last_record_time) >= SAMPLE_INTERVAL_SEC:
+            accepted_spec = letters_cfg.get(current_label, "any")
+            hand_mismatch = n_hands > 0 and not is_hand_count_accepted(
+                current_label, n_hands, letters_cfg
+            )
+            if (
+                recording
+                and n_hands > 0
+                and not hand_mismatch
+                and (now - last_record_time) >= SAMPLE_INTERVAL_SEC
+            ):
                 features = normalize_landmarks(result.hand_landmarks, result.handedness)
                 sample_id = f"webcam_{int(time.time() * 1000)}"
                 writer.writerow([current_label, sample_id, n_hands, *(f"{v:.6f}" for v in features)])
@@ -102,10 +115,10 @@ def main() -> None:
 
             cv2.putText(
                 display,
-                f"Label: {current_label} | {status_text} | Hands: {n_hands}",
+                f"Label: {current_label} (acc {format_accepted_hands(accepted_spec)}) | {status_text} | Hands: {n_hands}",
                 (16, 36),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.85,
+                0.75,
                 status_color,
                 2,
             )

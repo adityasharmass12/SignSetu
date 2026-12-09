@@ -8,19 +8,27 @@ __pycache__/
 # Build outputs
 frontend/dist/
 frontend/.vite/
+frontend/public/ort/
+frontend/public/mediapipe/
 
 # ML data and artifacts
 data/
 models/
 ml/data/
+ml/ISL_Dataset/
+ml/config/local_paths.json
 ml/models/
+ml/.keras_cache/
 ml/checkpoints/
 *.h5
 *.keras
 *.onnx
+!frontend/public/model/*.onnx
+!frontend/public/model_seq/*.onnx
 
 # Backend
 backend/db.sqlite3
+backend/staticfiles/
 backend/*.log
 
 # Secrets and credentials

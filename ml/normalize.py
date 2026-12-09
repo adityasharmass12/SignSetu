@@ -7,7 +7,8 @@ import numpy as np
 LANDMARKS_PER_HAND = 21
 COORDS_PER_LANDMARK = 3
 HAND_FEATURE_SIZE = LANDMARKS_PER_HAND * COORDS_PER_LANDMARK
-TOTAL_FEATURE_SIZE = HAND_FEATURE_SIZE * 2
+INTER_HAND_FEATURE_SIZE = 5
+TOTAL_FEATURE_SIZE = HAND_FEATURE_SIZE * 2 + INTER_HAND_FEATURE_SIZE
 
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
@@ -24,13 +25,9 @@ def ensure_hand_landmarker_model(model_path: Path = DEFAULT_MODEL_PATH) -> Path:
     return model_path
 
 
-def _write_normalized_hand(hand, out: np.ndarray, offset: int) -> None:
-    if len(hand) < LANDMARKS_PER_HAND:
-        return
-
+def _hand_scale(hand) -> float:
     wrist = hand[0]
     max_dist = 0.0
-
     for i in range(LANDMARKS_PER_HAND):
         dx = hand[i].x - wrist.x
         dy = hand[i].y - wrist.y
@@ -38,9 +35,11 @@ def _write_normalized_hand(hand, out: np.ndarray, offset: int) -> None:
         dist = math.sqrt(dx * dx + dy * dy + dz * dz)
         if dist > max_dist:
             max_dist = dist
+    return max_dist if max_dist > 1e-6 else 1.0
 
-    scale = max_dist if max_dist > 1e-6 else 1.0
 
+def _write_normalized_hand(hand, scale: float, out: np.ndarray, offset: int) -> None:
+    wrist = hand[0]
     for i in range(LANDMARKS_PER_HAND):
         base = offset + i * COORDS_PER_LANDMARK
         out[base] = (hand[i].x - wrist.x) / scale
@@ -48,21 +47,36 @@ def _write_normalized_hand(hand, out: np.ndarray, offset: int) -> None:
         out[base + 2] = (hand[i].z - wrist.z) / scale
 
 
-def normalize_landmarks(hand_landmarks, handedness) -> np.ndarray:
+def normalize_landmarks(hand_landmarks, handedness=None) -> np.ndarray:
+    del handedness  # Ordering strictly uses raw wrist x, not handedness label.
     features = np.zeros(TOTAL_FEATURE_SIZE, dtype=np.float32)
-    filled = [False, False]
-    count = min(len(hand_landmarks), 2)
+    valid_hands = [h for h in hand_landmarks if len(h) >= LANDMARKS_PER_HAND]
+    if not valid_hands:
+        return features
 
-    for i in range(count):
-        label = None
-        if i < len(handedness) and len(handedness[i]) > 0:
-            label = handedness[i][0].category_name
+    sorted_hands = sorted(valid_hands, key=lambda h: h[0].x)
+    n_hands = min(len(sorted_hands), 2)
+    scales: list[float] = []
 
-        slot = 1 if label == "Right" else 0
-        if filled[slot]:
-            slot = 0 if slot == 1 else 1
+    for i in range(n_hands):
+        hand = sorted_hands[i]
+        scale = _hand_scale(hand)
+        scales.append(scale)
+        _write_normalized_hand(hand, scale, features, i * HAND_FEATURE_SIZE)
 
-        filled[slot] = True
-        _write_normalized_hand(hand_landmarks[i], features, slot * HAND_FEATURE_SIZE)
+    if n_hands == 2:
+        wrist1 = sorted_hands[0][0]
+        wrist2 = sorted_hands[1][0]
+        avg_scale = (scales[0] + scales[1]) / 2.0
+
+        dx = wrist2.x - wrist1.x
+        dy = wrist2.y - wrist1.y
+        dz = wrist2.z - wrist1.z
+
+        features[126] = dx / avg_scale
+        features[127] = dy / avg_scale
+        features[128] = dz / avg_scale
+        features[129] = math.sqrt(dx * dx + dy * dy + dz * dz) / avg_scale
+        features[130] = 1.0
 
     return features
