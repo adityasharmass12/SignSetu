@@ -1,12 +1,12 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
-  Activity,
-  ChartNoAxesCombined,
+  Camera,
+  ChartBar,
   Database,
-  Hand,
-  Settings2,
-} from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+  Info,
+  SlidersHorizontal,
+} from '@phosphor-icons/react'
+import { lazy, Suspense } from 'react'
 import {
   BrowserRouter,
   NavLink,
@@ -15,37 +15,46 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router'
-import { pageTransition } from '../../design/motion'
+import { pageFadeUp, springSnappy } from '../../design/motion'
 import { ErrorBoundary } from '../ErrorBoundary'
-import { Tooltip } from '../ui'
+import { Button, IconButton, Logo, Tooltip } from '../ui'
 import { useBackendStatus } from '../../lib/api'
+import { AboutPage } from '../../features/about/AboutPage'
 import { CollectPage } from '../../features/collect/CollectPage'
 import { DashboardPage } from '../../features/dashboard/DashboardPage'
+import { ContactPage } from '../../features/legal/ContactPage'
+import { PrivacyPage } from '../../features/legal/PrivacyPage'
+import { RefundPage } from '../../features/legal/RefundPage'
+import { TermsPage } from '../../features/legal/TermsPage'
 import { LivePage } from '../../features/live/LivePage'
 
 const DesignPage = import.meta.env.DEV
-  ? lazy(() => import('../../features/design/DesignPage').then((m) => ({ default: m.DesignPage })))
+  ? lazy(() =>
+      import('../../features/design/DesignPage').then((m) => ({
+        default: m.DesignPage,
+      }))
+    )
   : null
 
-const navigation = [
-  { to: '/', label: 'Live', icon: Activity, end: true },
+const NAVIGATION = [
+  { to: '/', label: 'Live', icon: Camera, end: true },
   { to: '/collect', label: 'Collect', icon: Database, end: false },
-  { to: '/dashboard', label: 'Dashboard', icon: ChartNoAxesCombined, end: false },
-]
+  { to: '/dashboard', label: 'Dashboard', icon: ChartBar, end: false },
+  { to: '/about', label: 'About', icon: Info, end: false },
+] as const
+
+const FOOTER_LINKS = [
+  { to: '/privacy', label: 'Privacy' },
+  { to: '/terms', label: 'Terms' },
+  { to: '/refund', label: 'Refund' },
+  { to: '/contact', label: 'Contact' },
+] as const
 
 function Shell() {
   const { status: backendStatus } = useBackendStatus()
   const location = useLocation()
   const navigate = useNavigate()
   const reducedMotion = useReducedMotion()
-  const [scrolled, setScrolled] = useState(false)
-
-  useEffect(() => {
-    const updateScroll = () => setScrolled(window.scrollY > 8)
-    updateScroll()
-    window.addEventListener('scroll', updateScroll, { passive: true })
-    return () => window.removeEventListener('scroll', updateScroll)
-  }, [])
 
   const openSettings = () => {
     if (location.pathname !== '/') {
@@ -54,6 +63,18 @@ function Shell() {
     }
     window.dispatchEvent(new Event('signsetu:open-settings'))
   }
+
+  const statusText =
+    backendStatus === 'online'
+      ? 'Backend online'
+      : backendStatus === 'checking'
+        ? 'Backend checking'
+        : 'Backend offline'
+
+  const statusTooltip =
+    backendStatus === 'online'
+      ? 'Optional Django API is reachable for metrics and sample sync.'
+      : 'Frontend inference still works in your browser without a backend.'
 
   const routePages = (
     <Routes location={location}>
@@ -81,12 +102,58 @@ function Shell() {
           </ErrorBoundary>
         }
       />
+      <Route
+        path="/about"
+        element={
+          <ErrorBoundary pageName="About">
+            <AboutPage />
+          </ErrorBoundary>
+        }
+      />
+      <Route
+        path="/privacy"
+        element={
+          <ErrorBoundary pageName="Privacy">
+            <PrivacyPage />
+          </ErrorBoundary>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <ErrorBoundary pageName="Terms">
+            <TermsPage />
+          </ErrorBoundary>
+        }
+      />
+      <Route
+        path="/refund"
+        element={
+          <ErrorBoundary pageName="Refund">
+            <RefundPage />
+          </ErrorBoundary>
+        }
+      />
+      <Route
+        path="/contact"
+        element={
+          <ErrorBoundary pageName="Contact">
+            <ContactPage />
+          </ErrorBoundary>
+        }
+      />
       {import.meta.env.DEV && DesignPage && (
         <Route
           path="/design"
           element={
             <ErrorBoundary pageName="Design System">
-              <Suspense fallback={<div className="p-8 text-sm text-[var(--muted)]">Loading design system...</div>}>
+              <Suspense
+                fallback={
+                  <div className="py-12 text-sm text-[var(--muted)]">
+                    Loading design system...
+                  </div>
+                }
+              >
                 <DesignPage />
               </Suspense>
             </ErrorBoundary>
@@ -96,16 +163,22 @@ function Shell() {
       <Route
         path="*"
         element={
-          <section className="mx-auto flex min-h-[65vh] max-w-xl flex-col items-center justify-center px-6 text-center">
-            <div className="mb-5 grid h-16 w-16 place-items-center rounded-2xl border border-violet-300/15 bg-violet-400/10 text-violet-200">
-              <Hand size={28} strokeWidth={1.6} />
+          <section className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-6 text-center">
+            <Logo variant="mark" size="lg" alt="SignSetu" clearSpace />
+            <p className="font-mono mt-4 text-xs uppercase tracking-[0.2em] text-[var(--muted)]">
+              404 · Not found
+            </p>
+            <h1 className="font-display mt-3 text-3xl font-semibold text-[var(--ink)]">
+              This page was not found.
+            </h1>
+            <p className="mt-2 text-sm text-[var(--ink-2)]">
+              Check the web address or return to live sign recognition.
+            </p>
+            <div className="mt-6">
+              <Button variant="primary" onClick={() => navigate('/')}>
+                Go to Live recognition
+              </Button>
             </div>
-            <p className="font-mono text-xs uppercase tracking-[0.24em] text-violet-200">404 · not found</p>
-            <h1 className="font-display mt-3 text-3xl font-semibold tracking-tight">This sign isn’t in the set.</h1>
-            <p className="mt-3 text-sm text-neutral-400">The page may have moved, or the link may be incorrect.</p>
-            <NavLink to="/" className="mt-6 rounded-xl border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white transition-colors hover:bg-white/10">
-              Return to Live
-            </NavLink>
           </section>
         }
       />
@@ -113,102 +186,185 @@ function Shell() {
   )
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-clip">
-      <div aria-hidden="true" className="ambient-grid pointer-events-none fixed inset-x-0 top-0 z-[-1] h-[36rem] opacity-40" />
-      <header
-        className={`sticky top-0 z-[var(--z-header)] border-b border-white/[0.07] px-4 transition-[background,backdrop-filter,padding] duration-300 sm:px-7 ${
-          scrolled
-            ? 'glass-surface bg-neutral-950/85 py-3'
-            : 'bg-neutral-950/45 py-4 backdrop-blur-md'
-        }`}
-      >
-        <div className="mx-auto flex max-w-[1480px] items-center justify-between gap-5">
-          <NavLink to="/" aria-label="SignSetu home" className="group flex shrink-0 items-center gap-3">
-            <span className="relative grid h-10 w-10 place-items-center overflow-hidden rounded-xl border border-violet-300/25 bg-gradient-to-br from-violet-500/25 to-cyan-400/10 text-violet-100 shadow-[0_0_26px_rgb(139_92_246/14%)]">
-              <Hand size={19} strokeWidth={1.8} />
-              <span className="absolute -bottom-2 -right-2 h-5 w-5 rounded-full bg-cyan-300/35 blur-md" />
-            </span>
-            <span className="leading-tight">
-              <span className="font-display block text-[17px] font-semibold tracking-[-0.04em] text-white">SignSetu</span>
-              <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-[0.2em] text-neutral-500">Indian Sign Language</span>
-            </span>
-          </NavLink>
+    <div className="flex min-h-screen flex-col bg-[var(--paper)] text-[var(--ink)]">
+      {/* Sticky top bar: the only blurred element in the application */}
+      <header className="sticky top-0 z-[var(--z-header)] border-b border-[var(--line)] bg-[#F3EEE4]/92 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 sm:px-8">
+          <div className="flex items-center gap-8">
+            <NavLink
+              to="/"
+              aria-label="SignSetu home"
+              className="inline-flex shrink-0 items-center rounded-[var(--radius-button)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            >
+              <span className="max-[379px]:inline-flex min-[380px]:hidden">
+                <Logo variant="mark" size="sm" alt="SignSetu" clearSpace />
+              </span>
+              <span className="max-[379px]:hidden min-[380px]:inline-flex">
+                <Logo variant="logo" size="md" alt="SignSetu" clearSpace />
+              </span>
+            </NavLink>
 
-          <nav aria-label="Main navigation" className="hidden items-center gap-1 rounded-2xl border border-white/[0.06] bg-white/[0.025] p-1 md:flex">
-            {navigation.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className="relative rounded-xl px-4 py-2 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+            <nav aria-label="Main navigation" className="hidden items-center gap-6 md:flex">
+              {NAVIGATION.map(({ to, label, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  className="relative py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span
+                        className={
+                          isActive
+                            ? 'text-[var(--ink)]'
+                            : 'text-[var(--muted)] transition-colors hover:text-[var(--ink)]'
+                        }
+                      >
+                        {label}
+                      </span>
+                      {isActive && (
+                        <motion.span
+                          layoutId="top-nav-underline"
+                          transition={reducedMotion ? { duration: 0 } : springSnappy}
+                          className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--accent)]"
+                        />
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              ))}
+              {import.meta.env.DEV && (
+                <NavLink
+                  to="/design"
+                  className="relative py-2.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span
+                        className={
+                          isActive
+                            ? 'text-[var(--accent)]'
+                            : 'text-[var(--muted)] transition-colors hover:text-[var(--ink)]'
+                        }
+                      >
+                        /design
+                      </span>
+                      {isActive && (
+                        <motion.span
+                          layoutId="top-nav-underline"
+                          transition={reducedMotion ? { duration: 0 } : springSnappy}
+                          className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--accent)]"
+                        />
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              )}
+            </nav>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-3">
+            <Tooltip content={statusTooltip}>
+              <span
+                tabIndex={0}
+                className="inline-flex items-center gap-2 rounded-[var(--radius-chip)] border border-[var(--line)] bg-[var(--paper-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--ink-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
-                {({ isActive }) => (
-                  <>
-                    {isActive && (
-                      <motion.span
-                        layoutId="active-nav"
-                        transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 400, damping: 32 }}
-                        className="absolute inset-0 rounded-xl border border-white/[0.08] bg-gradient-to-r from-violet-400/15 to-cyan-300/[0.06] shadow-[inset_0_1px_0_rgb(255_255_255/7%)]"
-                      />
-                    )}
-                    <span className={`relative z-10 inline-flex items-center gap-2 ${isActive ? 'text-white' : 'text-neutral-400 transition-colors hover:text-neutral-100'}`}>
-                      <Icon size={15} strokeWidth={1.8} />
-                      {label}
-                    </span>
-                  </>
-                )}
-              </NavLink>
-            ))}
-          </nav>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <Tooltip content={`Backend ${backendStatus}`}>
-              <span className="inline-flex h-9 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.035] px-3 text-[11px] text-neutral-300">
-                <span className={`h-1.5 w-1.5 rounded-full ${backendStatus === 'online' ? 'bg-emerald-300 shadow-[0_0_10px_rgb(110_231_183/70%)]' : backendStatus === 'checking' ? 'animate-pulse bg-amber-300' : 'bg-rose-300'}`} />
-                <span className="hidden sm:inline">{backendStatus === 'online' ? 'Online' : backendStatus === 'checking' ? 'Checking' : 'Offline'}</span>
-                <span className="sr-only">Backend status: {backendStatus}</span>
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${
+                    backendStatus === 'online'
+                      ? 'bg-[var(--ok)]'
+                      : backendStatus === 'checking'
+                        ? 'bg-[var(--muted)]'
+                        : 'bg-[var(--err)]'
+                  }`}
+                />
+                <span>{statusText}</span>
               </span>
             </Tooltip>
+
             <Tooltip content="Recognition settings">
-              <button
-                type="button"
+              <IconButton
                 aria-label="Open recognition settings"
+                variant="secondary"
+                size="sm"
                 onClick={openSettings}
-                className="grid h-9 w-9 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.035] text-neutral-300 transition-all hover:border-violet-300/20 hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-              >
-                <Settings2 size={17} strokeWidth={1.8} />
-              </button>
+                icon={<SlidersHorizontal size={17} weight="regular" />}
+              />
             </Tooltip>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1480px] flex-1 px-4 pb-24 pt-7 sm:px-7 sm:pt-9 md:pb-10">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-10 pt-8 sm:px-8 md:pb-12">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={location.pathname}
-            initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 7 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
-            transition={pageTransition}
+            variants={pageFadeUp}
+            initial={reducedMotion ? false : 'initial'}
+            animate="animate"
+            exit={reducedMotion ? undefined : 'exit'}
           >
             {routePages}
           </motion.div>
         </AnimatePresence>
       </main>
 
-      <footer className="hidden border-t border-white/[0.05] px-7 py-5 text-center text-[11px] text-neutral-600 md:block">
-        SignSetu <span className="mx-1.5 text-neutral-700">·</span> Sign recognition, made accessible.
+      <footer className="border-t border-[var(--line)] bg-[var(--paper)] pb-20 md:pb-6">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <div className="flex flex-wrap items-center gap-4">
+            <Logo variant="logo" size="sm" alt="SignSetu" clearSpace />
+            <p className="text-xs text-[var(--ink-2)]">
+              Real-time Indian Sign Language recognition that runs in your browser.
+            </p>
+          </div>
+          <nav aria-label="Footer links" className="flex flex-wrap items-center gap-5 text-xs">
+            {FOOTER_LINKS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `rounded-[var(--radius-chip)] py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                    isActive
+                      ? 'font-medium text-[var(--accent)]'
+                      : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        </div>
       </footer>
 
-      <nav aria-label="Mobile navigation" className="glass-surface fixed inset-x-3 bottom-3 z-40 grid grid-cols-3 rounded-2xl p-1.5 shadow-2xl md:hidden">
-        {navigation.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className="relative flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300">
+      {/* Mobile bottom tab bar (solid surface, no blur) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-[var(--z-header)] grid grid-cols-4 border-t border-[var(--line)] bg-[var(--paper)] md:hidden"
+      >
+        {NAVIGATION.map(({ to, label, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              `relative flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
+                isActive ? 'text-[var(--accent)]' : 'text-[var(--muted)]'
+              }`
+            }
+          >
             {({ isActive }) => (
               <>
-                {isActive && <motion.span layoutId="mobile-nav-active" className="absolute inset-0 rounded-xl bg-gradient-to-r from-violet-400/15 to-cyan-300/[0.06]" />}
-                <Icon className={`relative z-10 ${isActive ? 'text-violet-200' : 'text-neutral-500'}`} size={17} />
-                <span className={`relative z-10 ${isActive ? 'text-neutral-100' : 'text-neutral-500'}`}>{label}</span>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-4 top-0 h-0.5 bg-[var(--accent)]"
+                  />
+                )}
+                <Icon size={18} weight="regular" aria-hidden="true" />
+                <span>{label}</span>
               </>
             )}
           </NavLink>

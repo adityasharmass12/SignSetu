@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!assets/|model/|model_seq/|ort/|mediapipe/|reports/|favicon\\.svg).*)",
+      "source": "/((?!assets/|brand/|model/|model_seq/|ort/|mediapipe/|reports/|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ],
@@ -23,6 +23,15 @@
     },
     {
       "source": "/mediapipe/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/brand/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
