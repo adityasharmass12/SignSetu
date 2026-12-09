@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion'
-import { AlertCircle, ArrowRight, BarChart3, Database } from 'lucide-react'
+import {
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+} from 'framer-motion'
+import {
+  ArrowRight,
+  ChartBar,
+  Database,
+  WarningCircle,
+} from '@phosphor-icons/react'
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Legend,
   ReferenceLine,
   ResponsiveContainer,
@@ -14,9 +24,21 @@ import {
   YAxis,
 } from 'recharts'
 import { useNavigate } from 'react-router'
-import { ConfusionMatrixGrid } from './ConfusionMatrixGrid'
-import { Button, Chip, EmptyState, Modal, Panel } from '../../components/ui'
-import { WordsMetricsSection } from './WordsMetricsSection'
+import {
+  Button,
+  Chip,
+  ClickablePanel,
+  EmptyState,
+  Modal,
+  ProgressBar,
+} from '../../components/ui'
+import { DURATION_SLOW } from '../../design/motion'
+import {
+  COLOR_TOKENS,
+  FONT_STACKS,
+  OVERLAY_SHADOW,
+  RADIUS_SCALE,
+} from '../../design/tokens'
 import {
   loadFigures,
   loadSequenceMetrics,
@@ -25,6 +47,8 @@ import {
   type MetricsData,
   type SequenceMetricsData,
 } from '../../lib/statsApi'
+import { ConfusionMatrixGrid } from './ConfusionMatrixGrid'
+import { WordsMetricsSection } from './WordsMetricsSection'
 
 type LoadState =
   | { kind: 'loading' }
@@ -36,17 +60,79 @@ type LoadState =
       source: 'api' | 'static'
     }
 
+const SKELETON_BAR_WIDTHS = [
+  'w-[58%]',
+  'w-[66%]',
+  'w-[72%]',
+  'w-[79%]',
+  'w-[85%]',
+  'w-[91%]',
+  'w-[94%]',
+  'w-[97%]',
+]
+
 function DashboardSkeleton() {
   return (
-    <div className="space-y-6" aria-label="Loading evaluation dashboard" role="status">
-      <div className="h-24 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
-        {Array.from({ length: 6 }).map((_, idx) => (
-          <div key={idx} className="h-28 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
-        ))}
+    <div
+      className="space-y-8"
+      aria-label="Loading evaluation dashboard"
+      aria-busy="true"
+      role="status"
+    >
+      <div className="flex flex-col justify-between gap-4 border-b border-[var(--line)] pb-6 sm:flex-row sm:items-end">
+        <div className="space-y-2.5">
+          <div className="h-3 w-28 bg-[var(--paper-2)]" />
+          <div className="h-10 w-56 bg-[var(--paper-2)]" />
+          <div className="h-4 w-80 max-w-full bg-[var(--paper-2)]" />
+        </div>
+        <div className="h-6 w-36 rounded-[var(--radius-chip)] border border-[var(--line)] bg-[var(--paper-2)]" />
       </div>
-      <div className="h-80 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
-      <div className="h-80 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
+
+      <div className="grid grid-cols-1 border-y border-[var(--line)] divide-y divide-[var(--line)] lg:grid-cols-12 lg:divide-y-0 lg:divide-x">
+        <div className="space-y-2 py-6 lg:col-span-4 lg:pr-6">
+          <div className="h-3 w-24 bg-[var(--paper-2)]" />
+          <div className="h-12 w-40 bg-[var(--paper-2)]" />
+          <div className="h-3 w-48 bg-[var(--paper-2)]" />
+        </div>
+        <div className="space-y-2 py-6 lg:col-span-3 lg:px-6">
+          <div className="h-3 w-20 bg-[var(--paper-2)]" />
+          <div className="h-12 w-32 bg-[var(--paper-2)]" />
+          <div className="h-3 w-36 bg-[var(--paper-2)]" />
+        </div>
+        <div className="grid grid-cols-2 gap-4 py-6 lg:col-span-5 lg:pl-6">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div key={idx} className="space-y-1.5">
+              <div className="h-3 w-20 bg-[var(--paper-2)]" />
+              <div className="h-7 w-16 bg-[var(--paper-2)]" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3 border border-[var(--line)] bg-[var(--paper)] p-5">
+        <div className="h-5 w-48 bg-[var(--paper-2)]" />
+        <div className="space-y-2.5 pt-2">
+          {SKELETON_BAR_WIDTHS.map((widthClass, idx) => (
+            <div key={idx} className="flex items-center gap-3">
+              <div className="h-4 w-8 bg-[var(--paper-2)]" />
+              <div className={`h-4 ${widthClass} bg-[var(--paper-2)]`} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <div className="space-y-2 border-y border-[var(--line)] py-4 lg:col-span-7">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div key={idx} className="h-7 w-full bg-[var(--paper-2)]" />
+          ))}
+        </div>
+        <div className="space-y-3 border-y border-[var(--line)] py-4 lg:col-span-5">
+          <div className="h-5 w-40 bg-[var(--paper-2)]" />
+          <div className="h-3 w-full bg-[var(--paper-2)]" />
+          <div className="h-3 w-4/5 bg-[var(--paper-2)]" />
+        </div>
+      </div>
     </div>
   )
 }
@@ -60,12 +146,19 @@ function AnimatedMetric({
 }) {
   const reducedMotion = useReducedMotion()
   const valueMotion = useMotionValue(reducedMotion ? value : 0)
-  const spring = useSpring(valueMotion, { stiffness: 90, damping: 24 })
-  const display = useTransform(spring, (number) => format(number))
+  const display = useTransform(valueMotion, (number) => format(number))
 
   useEffect(() => {
-    valueMotion.set(value)
-  }, [value, valueMotion])
+    if (reducedMotion) {
+      valueMotion.set(value)
+      return
+    }
+    const controls = animate(valueMotion, value, {
+      duration: DURATION_SLOW,
+      ease: [0.22, 1, 0.36, 1],
+    })
+    return () => controls.stop()
+  }, [value, valueMotion, reducedMotion])
 
   return <motion.span>{reducedMotion ? format(value) : display}</motion.span>
 }
@@ -76,8 +169,7 @@ export function DashboardPage() {
   const [figures, setFigures] = useState<FigureItem[]>([])
   const [figuresLoading, setFiguresLoading] = useState<boolean>(true)
   const [activeFigure, setActiveFigure] = useState<FigureItem | null>(null)
-  const navigate = useNavigate();
-  const reducedMotion = useReducedMotion()
+  const navigate = useNavigate()
 
   useEffect(() => {
     let mounted = true
@@ -132,7 +224,8 @@ export function DashboardPage() {
   const sampleChartData = useMemo(() => {
     if (state.kind !== 'ready') return []
     const spc = state.data.samples_per_class
-    const classes = state.data.classes ?? Object.keys(state.data.per_class).sort()
+    const classes =
+      state.data.classes ?? Object.keys(state.data.per_class).sort()
     if (!spc) {
       return classes.map((lbl) => ({
         label: lbl,
@@ -153,48 +246,43 @@ export function DashboardPage() {
 
   if (state.kind === 'missing') {
     return (
-      <Panel className="p-3 sm:p-8">
+      <div className="py-8">
         <EmptyState
-          icon={<Database size={22} />}
+          icon={<Database size={22} weight="regular" />}
           title="Evaluation metrics not found"
-          description="Run the ML training script and copy metrics.json to frontend/public/reports/metrics.json to inspect model performance here."
+          description="Run the training script and copy metrics.json to frontend/public/reports/metrics.json to inspect model quality here."
         />
-      </Panel>
+      </div>
     )
   }
 
   if (state.kind === 'error') {
     return (
-      <Panel className="p-3 sm:p-8">
+      <div className="py-8">
         <EmptyState
-          icon={<AlertCircle size={22} />}
+          icon={<WarningCircle size={22} weight="regular" />}
           title="Metrics could not be loaded"
           description={state.message}
         />
-      </Panel>
+      </div>
     )
   }
 
   const { data, source } = state
 
-  // Backend stats structure
   const totalSessions = data.total_sessions ?? 0
   const totalCommittedLetters = data.total_committed_letters ?? 0
-  const averageConfidence = data.average_confidence ?? 0.0
-
-  // Most used letters
+  const averageConfidence = data.average_confidence ?? 0
   const mostUsedLetters = data.most_used_letters ?? []
-
-  // Feedback count
   const feedbackCount = data.feedback_count ?? 0
 
-  // Backward-compatible metrics-like values from static backend
   const rfAcc = data.models?.random_forest?.accuracy
   const hgbAcc = data.models?.hist_gradient_boosting?.accuracy
   const skAcc = data.models?.sklearn_mlp?.accuracy
 
   const isSameSessionDemo =
-    data.evaluation_status === 'same-session contiguous split, optimistic, not a real held-out test' ||
+    data.evaluation_status ===
+      'same-session contiguous split, optimistic, not a real held-out test' ||
     Boolean(data.is_optimistic && data.own_metrics)
 
   const hasBothEvals = Boolean(data.public_metrics && data.own_metrics)
@@ -228,277 +316,387 @@ export function DashboardPage() {
     data.public_metrics?.accuracy
   const macroF1Values = Object.values(data.per_class).map((metric) => metric.f1)
   const macroF1 = macroF1Values.length
-    ? macroF1Values.reduce((sum, value) => sum + value, 0) / macroF1Values.length
+    ? macroF1Values.reduce((sum, value) => sum + value, 0) /
+      macroF1Values.length
     : 0
   const hasEvaluationMetrics = source === 'static'
-  const metricsAreOptimistic = isSameSessionDemo || isPublicOnly || Boolean(data.is_optimistic)
+  const metricsAreOptimistic =
+    isSameSessionDemo || isPublicOnly || Boolean(data.is_optimistic)
+
   const datasetSourceRows = data.samples_per_class
     ? [
         {
           source: 'Public dataset',
           samples: sampleChartData.reduce((sum, row) => sum + row.publicCount, 0),
-          description: 'Public image or evaluation samples',
+          description: 'Public ISL image dataset samples kept after hand filter',
         },
         {
           source: 'Own webcam',
           samples: sampleChartData.reduce((sum, row) => sum + row.ownCount, 0),
-          description: 'Collected webcam examples',
+          description: 'Collected webcam recordings from Collect mode',
         },
       ]
     : [
         {
           source: source === 'api' ? 'Live feedback support' : 'Evaluation support',
           samples: sampleChartData.reduce((sum, row) => sum + row.publicCount, 0),
-          description: source === 'api' ? 'Backend per-label feedback counts' : 'Per-class report support',
+          description:
+            source === 'api'
+              ? 'Backend per-label feedback counts'
+              : 'Per-class report support counts',
         },
       ]
 
+  const f1ChartHeight = Math.max(320, f1ChartData.length * 26 + 48)
+  const classCount = data.classes?.length ?? Object.keys(data.per_class).length
+  const optimisticHeadlineNote =
+    data.evaluation_label ??
+    'Same-session contiguous split, optimistic, not a real held-out test'
+
   return (
-    <motion.div
-      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reducedMotion ? 0 : 0.2 }}
-      className="space-y-6"
-    >
+    <div className="space-y-10">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <Chip tone="accent">Evaluation studio</Chip>
-          <h1 className="font-display mt-3 text-3xl font-semibold tracking-[-0.045em] text-white sm:text-4xl">
+          <p className="font-mono text-xs uppercase tracking-[0.06em] text-[var(--muted)]">
+            Evaluation studio
+          </p>
+          <h1 className="font-display mt-2 text-[36px] font-semibold leading-[1.08] tracking-[-0.03em] text-[var(--ink)] sm:text-[44px]">
             Model quality
           </h1>
-          <p className="mt-2 text-sm text-neutral-400">
-            Model performance, class-level errors, and dataset coverage.
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--ink-2)]">
+            Accuracy, per-class F1 scores, confusion patterns, and dataset coverage for the current classifier.
           </p>
         </div>
-        <Chip>Source: {source === 'api' ? 'Backend API' : 'Static report files'}</Chip>
+        <Chip tone="neutral">
+          Source: {source === 'api' ? 'Backend API' : 'Static report files'}
+        </Chip>
       </header>
 
       {isSameSessionDemo && (
-        <div role="status" className="rounded-xl border border-amber-300/20 bg-amber-400/[0.07] px-4 py-3 text-sm text-amber-100">
+        <div
+          role="status"
+          className="border-y border-[var(--accent)] bg-[var(--paper-2)] px-4 py-3 text-sm leading-relaxed text-[var(--ink)]"
+        >
           <strong className="font-semibold">
             Same-session contiguous split, optimistic, not a real held-out test:
           </strong>{' '}
-          Evaluation blocks came from the end of a single session (
-          <code>train_s1</code>). Record separate <code>val_s1</code> and{' '}
-          <code>test_*</code> sessions for a real held-out accuracy measurement.
+          Evaluation blocks come from the end of a single session (
+          <code className="font-mono text-xs">train_s1</code>). Record separate{' '}
+          <code className="font-mono text-xs">val_s1</code> and{' '}
+          <code className="font-mono text-xs">test_*</code> sessions for an
+          independent held-out accuracy measurement.
         </div>
       )}
 
-      {isPublicOnly && (state.source !== 'api' || data.has_own_webcam_test === false || !data.own_metrics) && (
-        <div role="status" className="rounded-xl border border-amber-300/20 bg-amber-400/[0.07] px-4 py-3 text-sm text-amber-100">
-          <strong className="font-semibold">Optimistic public-only metrics:</strong>{' '}
-          No held-out own webcam recordings were included in this evaluation. Numbers
-          reflect a grouped split of the public ISL image dataset only and do not
-          represent real-world webcam accuracy.
-        </div>
-      )}
+      {isPublicOnly &&
+        (state.source !== 'api' ||
+          data.has_own_webcam_test === false ||
+          !data.own_metrics) && (
+          <div
+            role="status"
+            className="border-y border-[var(--accent)] bg-[var(--paper-2)] px-4 py-3 text-sm leading-relaxed text-[var(--ink)]"
+          >
+            <strong className="font-semibold">Optimistic public-only metrics:</strong>{' '}
+            No held-out own webcam recordings were included in this evaluation. Numbers reflect a grouped split of the public ISL image dataset only.
+          </div>
+        )}
 
       {hasBothEvals && data.public_metrics && data.own_metrics && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="glass-surface rounded-2xl border-amber-300/20 p-4 space-y-1">
-            <span className="text-xs uppercase tracking-wider text-amber-300">
-              Public Images Evaluation (Optimistic)
+        <section
+          aria-label="Evaluation split breakdown"
+          className="grid grid-cols-1 border-y border-[var(--line)] divide-y divide-[var(--line)] md:grid-cols-2 md:divide-y-0 md:divide-x"
+        >
+          <div className="space-y-1 py-4 md:pr-6">
+            <span className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--muted)]">
+              Public images evaluation (optimistic)
             </span>
-            <p className="text-2xl font-bold font-mono text-neutral-100">
+            <p className="font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
               {(data.public_metrics.accuracy * 100).toFixed(2)}%
             </p>
-            <p className="text-xs text-neutral-400">
+            <p className="text-xs text-[var(--ink-2)]">
               {data.public_metrics.label ?? 'Public dataset split'} ({data.public_metrics.test_samples} samples)
             </p>
           </div>
-          <div
-            className={`glass-surface rounded-2xl border p-4 space-y-1 ${
-              isSameSessionDemo ? 'border-amber-300/20' : 'border-violet-300/20'
-            }`}
-          >
-            <span
-              className={`text-xs uppercase tracking-wider ${
-                isSameSessionDemo ? 'text-amber-300' : 'text-violet-300'
-              }`}
-            >
+          <div className="space-y-1 py-4 md:pl-6">
+            <span className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--accent)]">
               {isSameSessionDemo
-                ? 'Same-Session Contiguous Split (Optimistic)'
-                : 'Own Webcam Held-Out Evaluation'}
+                ? 'Same-session contiguous split (optimistic)'
+                : 'Own webcam held-out evaluation'}
             </span>
-            <p className="text-2xl font-bold font-mono text-neutral-100">
+            <p className="font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
               {(data.own_metrics.accuracy * 100).toFixed(2)}%
             </p>
-            <p className="text-xs text-neutral-400">
+            <p className="text-xs text-[var(--ink-2)]">
               {data.own_metrics.label ?? 'Held-out webcam sessions'} ({data.own_metrics.test_samples} samples)
             </p>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* 1. Summary Cards */}
+      {/* 1. Headline row of numbers (ruled editorial band) */}
       <section
         aria-label="Overall model metrics"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6"
+        className="grid grid-cols-1 border-y border-[var(--ink)] divide-y divide-[var(--line)] lg:grid-cols-12 lg:divide-y-0 lg:divide-x"
       >
-        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
-          <p className="text-xs text-neutral-400">Overall accuracy</p>
-          <p className="font-display text-2xl font-semibold tracking-tight text-violet-200">
-            {accuracyValue !== undefined
-              ? <AnimatedMetric value={accuracyValue * 100} format={(number) => `${number.toFixed(2)}%`} />
-              : '--'}
-          </p>
-          <p className="text-[11px] text-neutral-400">
-            {accuracyValue === undefined
-              ? 'Not provided by live stats API'
-              : metricsAreOptimistic
-                ? 'Optimistic split · not held-out'
-                : testSetLabel}
-          </p>
+        <div className="flex flex-col justify-between py-6 lg:col-span-4 lg:pr-6">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--muted)]">
+              Overall accuracy
+            </p>
+            <p className="mt-2 font-mono text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--accent)]">
+              {accuracyValue !== undefined ? (
+                <AnimatedMetric
+                  value={accuracyValue * 100}
+                  format={(number) => `${number.toFixed(2)}%`}
+                />
+              ) : (
+                '--'
+              )}
+            </p>
+            <p
+              className={`mt-2.5 text-xs leading-snug ${
+                metricsAreOptimistic
+                  ? 'font-medium text-[var(--accent)]'
+                  : 'text-[var(--ink-2)]'
+              }`}
+            >
+              {accuracyValue === undefined
+                ? 'Not provided by live stats API'
+                : metricsAreOptimistic
+                  ? optimisticHeadlineNote
+                  : testSetLabel}
+            </p>
+          </div>
+
           {(rfAcc !== undefined || hgbAcc !== undefined || skAcc !== undefined) && (
-            <p className="text-[11px] font-mono text-neutral-500 pt-1">
-              RF: {rfAcc !== undefined ? `${(rfAcc * 100).toFixed(1)}%` : '--'} |{' '}
+            <p className="mt-4 border-t border-[var(--line)] pt-2.5 font-mono text-xs tabular-nums text-[var(--muted)]">
+              Baselines: RF {rfAcc !== undefined ? `${(rfAcc * 100).toFixed(1)}%` : '--'}{' '}
+              |{' '}
               {hgbAcc !== undefined
-                ? `HGB: ${(hgbAcc * 100).toFixed(1)}%`
-                : `MLP: ${skAcc !== undefined ? `${(skAcc * 100).toFixed(1)}%` : '--'}`}
+                ? `HGB ${(hgbAcc * 100).toFixed(1)}%`
+                : `MLP ${skAcc !== undefined ? `${(skAcc * 100).toFixed(1)}%` : '--'}`}
             </p>
           )}
         </div>
 
-        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
-          <p className="text-xs text-neutral-400">Macro F1</p>
-          <p className="font-display text-2xl font-semibold tracking-tight text-cyan-200">
-            {hasEvaluationMetrics && macroF1Values.length > 0
-              ? <AnimatedMetric value={macroF1 * 100} format={(number) => `${number.toFixed(2)}%`} />
-              : '--'}
-          </p>
-          <p className="text-[11px] text-neutral-500">
-            {hasEvaluationMetrics ? 'Mean across reported classes' : 'Not provided by live stats API'}
-          </p>
-        </div>
-
-        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
-          <p className="text-xs text-neutral-400">Number of Classes</p>
-          <p className="font-display text-2xl font-semibold text-neutral-100">
-            <AnimatedMetric value={data.classes?.length ?? Object.keys(data.per_class).length} />
-          </p>
-          <p className="text-[11px] text-neutral-500">
-            Loaded from report and label map
-          </p>
-        </div>
-
-        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
-          <p className="text-xs text-neutral-400">
-            {source === 'api' ? 'Committed Letters' : 'Training Samples'}
-          </p>
-          <p className="font-display text-2xl font-semibold text-neutral-100">
-            <AnimatedMetric value={source === 'api' ? totalCommittedLetters : data.train_samples_raw} />
-          </p>
-          <p className="text-[11px] text-neutral-500">
-            {source === 'api'
-              ? 'Recorded in live backend sessions'
-              : data.train_samples_augmented
-              ? `${data.train_samples_augmented} after augmentation`
-              : `Test split: ${data.test_samples}`}
-          </p>
-        </div>
-
-        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
-          <p className="text-xs text-neutral-400">Own-Webcam Samples</p>
-          <p className="font-display text-2xl font-semibold text-neutral-100">
-            {source === 'api' ? '--' : <AnimatedMetric value={ownSampleCount} />}
-          </p>
-          <p className="text-[11px] text-neutral-500">
-            {source === 'api'
-              ? 'Not provided by live stats API'
-              : ownSampleCount === 0
-              ? 'None recorded yet'
-              : 'Included from own_samples.csv'}
-          </p>
-        </div>
-
-        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
-          <p className="text-xs text-neutral-400">Model Input Size</p>
-          <p className="font-display text-2xl font-semibold text-neutral-100">
-            {data.input_size !== undefined ? <AnimatedMetric value={data.input_size} /> : '--'}
-          </p>
-          <p className="text-[11px] text-neutral-500">
-            Normalized landmark features
-          </p>
-        </div>
-      </section>
-
-      {/* 2. Per-class F1 bar chart */}
-      <Panel className="space-y-4 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col justify-between py-6 lg:col-span-3 lg:px-6">
           <div>
-            <h2 className="text-sm font-medium text-neutral-200">
-              Per-Class F1 Score (Weakest First)
-            </h2>
-            <p className="text-xs text-neutral-400">
-              Classes sorted ascending by F1 score with a 0.75 threshold reference
+            <p className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--muted)]">
+              Macro F1
+            </p>
+            <p className="mt-2 font-mono text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--ink)]">
+              {hasEvaluationMetrics && macroF1Values.length > 0 ? (
+                <AnimatedMetric
+                  value={macroF1 * 100}
+                  format={(number) => `${number.toFixed(2)}%`}
+                />
+              ) : (
+                '--'
+              )}
+            </p>
+            <p className="mt-2.5 text-xs text-[var(--ink-2)]">
+              {hasEvaluationMetrics
+                ? 'Unweighted mean across classes'
+                : 'Not provided by live stats API'}
             </p>
           </div>
-          <span className="text-xs font-mono text-violet-300">
-            Threshold: 0.75
+
+          {hasEvaluationMetrics && (
+            <p className="mt-4 border-t border-[var(--line)] pt-2.5 font-mono text-xs tabular-nums text-[var(--muted)]">
+              Test samples: {data.test_samples.toLocaleString()}
+            </p>
+          )}
+        </div>
+
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-5 py-6 lg:col-span-5 lg:pl-6">
+          <div>
+            <dt className="font-mono text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
+              Classes
+            </dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+              <AnimatedMetric value={classCount} />
+            </dd>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">
+              From report and label map
+            </p>
+          </div>
+
+          <div>
+            <dt className="font-mono text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
+              {source === 'api' ? 'Committed letters' : 'Training samples'}
+            </dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+              <AnimatedMetric
+                value={
+                  source === 'api'
+                    ? totalCommittedLetters
+                    : data.train_samples_raw
+                }
+              />
+            </dd>
+            <p className="mt-0.5 text-xs text-[var(--muted)] tabular-nums">
+              {source === 'api'
+                ? 'Live backend sessions'
+                : data.train_samples_augmented
+                  ? `${data.train_samples_augmented.toLocaleString()} after augmentation`
+                  : `Test split: ${data.test_samples}`}
+            </p>
+          </div>
+
+          <div>
+            <dt className="font-mono text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
+              Own webcam
+            </dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+              {source === 'api' ? '--' : <AnimatedMetric value={ownSampleCount} />}
+            </dd>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">
+              {source === 'api'
+                ? 'Not in live stats API'
+                : ownSampleCount === 0
+                  ? 'None recorded yet'
+                  : 'From own_samples.csv'}
+            </p>
+          </div>
+
+          <div>
+            <dt className="font-mono text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
+              Input size
+            </dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+              {data.input_size !== undefined ? (
+                <AnimatedMetric value={data.input_size} />
+              ) : (
+                '--'
+              )}
+            </dd>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">
+              Normalized features
+            </p>
+          </div>
+        </dl>
+      </section>
+
+      {/* 2. Per-class F1 horizontal bar chart in one colour */}
+      <section aria-label="Per-class F1 scores" className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+              Per-class F1 score (weakest first)
+            </h2>
+            <p className="mt-1 text-sm text-[var(--ink-2)]">
+              Sorted ascending by F1 score with a 0.75 reference line.
+            </p>
+          </div>
+          <span className="font-mono text-xs tabular-nums text-[var(--muted)]">
+            Reference: 0.75
           </span>
         </div>
 
-        <div className="h-72 w-full">
-          {f1ChartData.length > 0 ? (
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={f1ChartData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#262626" />
-              <XAxis dataKey="label" tick={{ fill: '#d4d4d4', fontSize: 11 }} />
-              <YAxis
-                domain={[0, 1]}
-                tick={{ fill: '#737373', fontSize: 11 }}
-                width={36}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: '#171717',
-                  borderColor: '#404040',
-                  borderRadius: '0.5rem',
-                  fontSize: '12px',
-                }}
-                formatter={(value, _name, item) => {
-                  const row = item?.payload as (typeof f1ChartData)[number] | undefined
-                  const v = typeof value === 'number' ? value.toFixed(3) : value
-                  return [
-                    `${v} (P: ${row?.precision.toFixed(2)}, R: ${row?.recall.toFixed(2)}, n=${row?.support})`,
-                    'F1',
-                  ]
-                }}
-              />
-              <ReferenceLine
-                y={0.75}
-                stroke="#f59e0b"
-                strokeDasharray="4 4"
-              />
-              <Bar dataKey="f1" radius={[4, 4, 0, 0]}>
-                {f1ChartData.map((entry) => (
-                  <Cell
-                    key={entry.label}
-                    fill={entry.f1 < 0.75 ? '#a78bfa' : '#7c3aed'}
-                    fillOpacity={entry.f1 < 0.75 ? 0.65 : 1}
-                  />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-          ) : (
-            <EmptyState
-              icon={<BarChart3 size={22} />}
-              title="Per-class F1 is unavailable"
-              description="The live stats API reports activity and feedback counts, but does not include evaluation F1 scores."
-            />
-          )}
-        </div>
-      </Panel>
+        {f1ChartData.length > 0 ? (
+          <div
+            className="w-full border border-[var(--line)] bg-[var(--paper)] p-4 sm:p-5"
+            style={{ height: `${f1ChartHeight}px` }}
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                layout="vertical"
+                data={f1ChartData}
+                margin={{ top: 16, right: 24, left: 4, bottom: 8 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={COLOR_TOKENS.line}
+                  horizontal={false}
+                  vertical
+                />
+                <XAxis
+                  type="number"
+                  domain={[0, 1]}
+                  tickFormatter={(value: number) => value.toFixed(2)}
+                  tick={{
+                    fill: COLOR_TOKENS.muted,
+                    fontSize: 11,
+                    fontFamily: FONT_STACKS.mono,
+                  }}
+                  stroke={COLOR_TOKENS.line}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={56}
+                  tick={{
+                    fill: COLOR_TOKENS.ink,
+                    fontSize: 11,
+                    fontFamily: FONT_STACKS.mono,
+                  }}
+                  stroke={COLOR_TOKENS.line}
+                />
+                <Tooltip
+                  cursor={{ fill: 'rgba(23, 20, 15, 0.06)' }}
+                  contentStyle={{
+                    backgroundColor: COLOR_TOKENS.paper,
+                    border: `1px solid ${COLOR_TOKENS.line}`,
+                    borderRadius: RADIUS_SCALE.button,
+                    boxShadow: OVERLAY_SHADOW,
+                    color: COLOR_TOKENS.ink,
+                    fontSize: '12px',
+                    fontFamily: FONT_STACKS.mono,
+                  }}
+                  itemStyle={{ color: COLOR_TOKENS.ink }}
+                  labelStyle={{ color: COLOR_TOKENS.ink, fontWeight: 600 }}
+                  formatter={(value, _name, item) => {
+                    const row = item?.payload as
+                      | (typeof f1ChartData)[number]
+                      | undefined
+                    const v = typeof value === 'number' ? value.toFixed(3) : value
+                    return [
+                      `${v} (P: ${row?.precision.toFixed(2)}, R: ${row?.recall.toFixed(2)}, n=${row?.support})`,
+                      'F1',
+                    ]
+                  }}
+                />
+                <ReferenceLine
+                  x={0.75}
+                  stroke={COLOR_TOKENS.ink}
+                  strokeDasharray="4 4"
+                  label={{
+                    value: '0.75',
+                    position: 'top',
+                    fill: COLOR_TOKENS.muted,
+                    fontSize: 11,
+                    fontFamily: FONT_STACKS.mono,
+                  }}
+                />
+                <Bar
+                  dataKey="f1"
+                  fill={COLOR_TOKENS.accent}
+                  radius={[0, 2, 2, 0]}
+                  barSize={16}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <EmptyState
+            icon={<ChartBar size={22} weight="regular" />}
+            title="Per-class F1 is unavailable"
+            description="The live stats API reports activity and feedback counts, without per-class F1 evaluation."
+          />
+        )}
+      </section>
 
       {/* 3. Confusion Matrix */}
-      <Panel className="space-y-4 p-5">
+      <section
+        aria-label="Confusion matrix section"
+        className="space-y-4 border-t border-[var(--line)] pt-8"
+      >
         <div>
-          <h2 className="text-sm font-medium text-neutral-200">
-            Confusion Matrix
+          <h2 className="font-display text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+            Confusion matrix
           </h2>
-          <p className="text-xs text-neutral-400">
-            Rows are true labels, columns are predicted labels
+          <p className="mt-1 text-sm text-[var(--ink-2)]">
+            Rows are true labels and columns are predicted labels.
           </p>
         </div>
 
@@ -506,320 +704,366 @@ export function DashboardPage() {
           classes={data.classes ?? Object.keys(data.per_class).sort()}
           matrix={data.confusion_matrix ?? []}
         />
-      </Panel>
+      </section>
 
-      {/* 4 & 7: Top Confused Pairs + Confidence Calibration */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="glass-surface lg:col-span-7 rounded-2xl p-5 space-y-4">
+      {/* 4. Top confused pairs (ruled list) + Confidence calibration / Usage */}
+      <section
+        aria-label="Errors and confidence calibration"
+        className="grid grid-cols-1 gap-8 border-t border-[var(--line)] pt-8 lg:grid-cols-12"
+      >
+        <div className="space-y-4 lg:col-span-7">
           <div>
-            <h2 className="text-sm font-medium text-neutral-200">
-              Top Confused Pairs
+            <h2 className="font-display text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+              Top confused pairs
             </h2>
-            <p className="text-xs text-neutral-400">
-              Most frequent misclassifications on the evaluation split
+            <p className="mt-1 text-sm text-[var(--ink-2)]">
+              Most frequent misclassifications on the evaluation split.
             </p>
           </div>
 
           {data.top_confused_pairs && data.top_confused_pairs.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead>
-                  <tr className="border-b border-neutral-800 text-xs text-neutral-400 uppercase">
-                    <th className="py-2 pr-4">True</th>
-                    <th className="py-2 pr-4">Predicted</th>
-                    <th className="py-2 text-right">Count</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-800/70">
-                  {data.top_confused_pairs.map((pair, idx) => (
-                    <tr key={`${pair.true}-${pair.predicted}-${idx}`}>
-                      <td className="py-2 pr-4 font-mono font-semibold text-neutral-200">
+            <ol className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
+              {data.top_confused_pairs.map((pair, idx) => (
+                <li
+                  key={`${pair.true}-${pair.predicted}-${idx}`}
+                  className="flex items-center justify-between gap-4 py-2.5 text-sm"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-6 font-mono text-xs tabular-nums text-[var(--muted)]">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="inline-flex items-center gap-2 font-mono">
+                      <span className="font-semibold text-[var(--ink)]">
                         {pair.true}
-                      </td>
-                      <td className="py-2 pr-4 font-mono text-violet-300">
+                      </span>
+                      <ArrowRight
+                        size={14}
+                        weight="regular"
+                        className="text-[var(--muted)]"
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold text-[var(--accent)]">
                         {pair.predicted}
-                      </td>
-                      <td className="py-2 text-right font-mono text-neutral-300">
-                        {pair.count}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      </span>
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs tabular-nums text-[var(--ink-2)]">
+                    {pair.count} {pair.count === 1 ? 'sample' : 'samples'}
+                  </span>
+                </li>
+              ))}
+            </ol>
           ) : (
-            <p className="text-xs text-neutral-500 py-4">
+            <p className="border-y border-[var(--line)] py-4 text-sm text-[var(--muted)]">
               No confused pairs recorded in metrics.json.
             </p>
           )}
-        </section>
+        </div>
 
-        {meanCorrect !== undefined && meanWrong !== undefined && (
-          <section className="glass-surface lg:col-span-5 rounded-2xl p-5 space-y-4">
-            <div>
-              <h2 className="text-sm font-medium text-neutral-200">
-                Confidence Calibration
-              </h2>
-              <p className="text-xs text-neutral-400">
-                Mean softmax confidence for correct vs wrong predictions
-              </p>
-            </div>
-
-            <div className="space-y-4 pt-2">
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-neutral-300">Correct predictions</span>
-                  <span className="font-mono text-violet-300">
-                    {(meanCorrect * 100).toFixed(1)}%
-                  </span>
-                </div>
-                <div className="h-3 rounded-full bg-neutral-950 border border-neutral-800 overflow-hidden">
-                  <div
-                    className="h-full bg-violet-500 rounded-full"
-                    style={{ width: `${Math.min(100, meanCorrect * 100)}%` }}
-                  />
-                </div>
+        <div className="space-y-6 lg:col-span-5">
+          {meanCorrect !== undefined && meanWrong !== undefined && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="font-display text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+                  Confidence calibration
+                </h2>
+                <p className="mt-1 text-sm text-[var(--ink-2)]">
+                  Mean predicted probability for correct versus wrong samples.
+                </p>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-neutral-300">Wrong predictions</span>
-                  <span className="font-mono text-neutral-300">
-                    {(meanWrong * 100).toFixed(1)}%
-                  </span>
-                </div>
-                <div className="h-3 rounded-full bg-neutral-950 border border-neutral-800 overflow-hidden">
-                  <div
-                    className="h-full bg-neutral-500 rounded-full"
-                    style={{ width: `${Math.min(100, meanWrong * 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              <p className="text-xs text-neutral-400 pt-2 border-t border-neutral-800/80">
-                Separation gap:{' '}
-                <span className="font-mono text-neutral-200">
-                  {((meanCorrect - meanWrong) * 100).toFixed(1)} percentage points
-                </span>
-                . The live app defaults to a 0.80 stability threshold between these
-                averages.
-              </p>
-            </div>
-          </section>
-        )}
-
-        {/* 6. Per-letter error rate and stats (backend-only) */}
-        {source === 'api' && (
-          <section className="glass-surface lg:col-span-5 rounded-2xl p-5 space-y-4">
-            <div>
-              <h2 className="text-sm font-medium text-neutral-200">
-                Usage Analytics
-              </h2>
-              <p className="text-xs text-neutral-400">
-                Stats computed from live backend data
-              </p>
-            </div>
-
-            <div className="space-y-4 pt-2">
-              {/* Sessions */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-neutral-300">Sessions</span>
-                  <span className="font-mono text-violet-300">
-                    {totalSessions}
-                  </span>
-                </div>
-              </div>
-
-              {/* Committed Letters */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-neutral-300">Committed Letters</span>
-                  <span className="font-mono text-violet-300">
-                    {totalCommittedLetters}
-                  </span>
-                </div>
-              </div>
-
-              {/* Average Confidence */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-neutral-300">Avg Confidence</span>
-                  <span className="font-mono text-violet-300">
-                    {averageConfidence > 0 ? (averageConfidence * 100).toFixed(1) + '%' : 'N/A'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Most Used Letters */}
-              {mostUsedLetters.length > 0 && (
-                <div className="space-y-1.5">
+              <div className="space-y-4 border-y border-[var(--line)] py-4">
+                <div className="space-y-2">
                   <div className="flex justify-between text-xs">
-                    <span className="text-neutral-300">Most Used Letters</span>
-                    <span className="font-mono text-violet-300">
-                      {mostUsedLetters.slice(0, 3).map((m: any) => m.label).join(', ') || 'N/A'}
+                    <span className="text-[var(--ink)]">Correct predictions</span>
+                    <span className="font-mono font-medium tabular-nums text-[var(--accent)]">
+                      {(meanCorrect * 100).toFixed(1)}%
                     </span>
                   </div>
+                  <ProgressBar
+                    value={meanCorrect * 100}
+                    tone="accent"
+                    label="Mean confidence on correct predictions"
+                    className="h-2"
+                  />
                 </div>
-              )}
 
-              {/* Feedback Count */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-neutral-300">Feedback Count</span>
-                  <span className="font-mono text-violet-300">
-                    {feedbackCount}
-                  </span>
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-[var(--ink)]">Wrong predictions</span>
+                    <span className="font-mono font-medium tabular-nums text-[var(--ink-2)]">
+                      {(meanWrong * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <ProgressBar
+                    value={meanWrong * 100}
+                    tone="ink"
+                    label="Mean confidence on wrong predictions"
+                    className="h-2"
+                  />
                 </div>
+
+                <p className="border-t border-[var(--line)] pt-3 text-xs leading-relaxed text-[var(--ink-2)]">
+                  Separation gap:{' '}
+                  <span className="font-mono font-medium tabular-nums text-[var(--ink)]">
+                    {((meanCorrect - meanWrong) * 100).toFixed(1)} percentage points
+                  </span>
+                  . Live recognition starts with a 0.80 stability threshold.
+                </p>
               </div>
             </div>
-          </section>
-        )}
-      </div>
+          )}
 
-      {/* 5. Samples per class */}
-      <Panel className="space-y-4 p-5">
-        <div className="flex justify-between items-center">
+          {source === 'api' && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="font-display text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+                  Usage analytics
+                </h2>
+                <p className="mt-1 text-sm text-[var(--ink-2)]">
+                  Aggregate counters reported by the backend API.
+                </p>
+              </div>
+
+              <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-sm">
+                <div className="flex justify-between py-2.5">
+                  <dt className="text-[var(--ink-2)]">Sessions</dt>
+                  <dd className="font-mono font-medium tabular-nums text-[var(--ink)]">
+                    {totalSessions}
+                  </dd>
+                </div>
+                <div className="flex justify-between py-2.5">
+                  <dt className="text-[var(--ink-2)]">Committed letters</dt>
+                  <dd className="font-mono font-medium tabular-nums text-[var(--ink)]">
+                    {totalCommittedLetters}
+                  </dd>
+                </div>
+                <div className="flex justify-between py-2.5">
+                  <dt className="text-[var(--ink-2)]">Average confidence</dt>
+                  <dd className="font-mono font-medium tabular-nums text-[var(--ink)]">
+                    {averageConfidence > 0
+                      ? `${(averageConfidence * 100).toFixed(1)}%`
+                      : 'N/A'}
+                  </dd>
+                </div>
+                {mostUsedLetters.length > 0 && (
+                  <div className="flex justify-between py-2.5">
+                    <dt className="text-[var(--ink-2)]">Most used letters</dt>
+                    <dd className="font-mono font-medium text-[var(--accent)]">
+                      {mostUsedLetters
+                        .slice(0, 3)
+                        .map((m) => m.label)
+                        .join(', ') || 'N/A'}
+                    </dd>
+                  </div>
+                )}
+                <div className="flex justify-between py-2.5">
+                  <dt className="text-[var(--ink-2)]">Feedback count</dt>
+                  <dd className="font-mono font-medium tabular-nums text-[var(--ink)]">
+                    {feedbackCount}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 5. Dataset sources table + per-class coverage */}
+      <section
+        aria-label="Dataset sources and sample coverage"
+        className="space-y-6 border-t border-[var(--line)] pt-8"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-sm font-medium text-neutral-200">
-              Detected Samples per Class
+            <h2 className="font-display text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+              Dataset sources and class coverage
             </h2>
-            <p className="text-xs text-neutral-400">
+            <p className="mt-1 text-sm text-[var(--ink-2)]">
               {data.samples_per_class
-                ? 'Public dataset vs own webcam samples per class'
-                : 'Evaluation support counts per class'}
+                ? 'Public dataset versus own webcam samples per class.'
+                : 'Evaluation support counts per class.'}
             </p>
           </div>
           <Button
             onClick={() => navigate('/collect')}
             variant="primary"
             size="sm"
-            icon={<ArrowRight size={14} />}
+            icon={<ArrowRight size={14} weight="regular" />}
           >
             Go to Collect
           </Button>
         </div>
 
-        <div className="h-64 w-full">
-          {sampleChartData.length > 0 ? <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={sampleChartData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#262626" />
-              <XAxis dataKey="label" tick={{ fill: '#d4d4d4', fontSize: 11 }} />
-              <YAxis tick={{ fill: '#737373', fontSize: 11 }} width={36} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: '#171717',
-                  borderColor: '#404040',
-                  borderRadius: '0.5rem',
-                  fontSize: '12px',
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar
-                dataKey="publicCount"
-                name={data.samples_per_class ? 'Public' : 'Evaluation support'}
-                stackId="samples"
-                fill="#7c3aed"
-                radius={hasOwnSamples ? [0, 0, 0, 0] : [4, 4, 0, 0]}
-              />
-              {hasOwnSamples && (
-                <Bar
-                  dataKey="ownCount"
-                  name="Own Webcam"
-                  stackId="samples"
-                  fill="#06b6d4"
-                  radius={[4, 4, 0, 0]}
-                />
-              )}
-            </BarChart>
-          </ResponsiveContainer> : (
-            <EmptyState
-              icon={<BarChart3 size={22} />}
-              title="Sample counts unavailable"
-              description="Dataset source counts will appear here when the metrics report includes them."
-            />
-          )}
-        </div>
-
-        <div className="overflow-x-auto border-t border-white/[0.07] pt-4">
-          <table className="w-full min-w-[32rem] text-left text-xs">
-            <caption className="mb-2 text-left font-medium text-neutral-300">Dataset sources</caption>
+        <div className="overflow-x-auto border-y border-[var(--ink)] bg-[var(--paper)]">
+          <table className="w-full min-w-[32rem] text-left text-sm">
             <thead>
-              <tr className="border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-neutral-500">
-                <th scope="col" className="py-2 pr-4">Source</th>
-                <th scope="col" className="py-2 pr-4 text-right">Samples</th>
-                <th scope="col" className="py-2 pl-4">Description</th>
+              <tr className="border-b border-[var(--ink)] bg-[var(--paper-2)] font-mono text-xs uppercase tracking-[0.04em] text-[var(--ink-2)]">
+                <th scope="col" className="px-4 py-2.5">
+                  Source
+                </th>
+                <th scope="col" className="px-4 py-2.5 text-right">
+                  Samples
+                </th>
+                <th scope="col" className="px-4 py-2.5">
+                  Description
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-[var(--line)]">
               {datasetSourceRows.map((row) => (
-                <tr key={row.source} className="text-neutral-300">
-                  <th scope="row" className="py-2 pr-4 font-medium">{row.source}</th>
-                  <td className="py-2 pr-4 text-right font-mono text-neutral-100">
+                <tr key={row.source}>
+                  <th
+                    scope="row"
+                    className="px-4 py-2.5 font-medium text-[var(--ink)]"
+                  >
+                    {row.source}
+                  </th>
+                  <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--ink)]">
                     <AnimatedMetric value={row.samples} />
                   </td>
-                  <td className="py-2 pl-4 text-neutral-500">{row.description}</td>
+                  <td className="px-4 py-2.5 text-[var(--ink-2)]">
+                    {row.description}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </Panel>
+
+        <div className="h-64 w-full border border-[var(--line)] bg-[var(--paper)] p-4">
+          {sampleChartData.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={sampleChartData}
+                margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={COLOR_TOKENS.line}
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="label"
+                  tick={{
+                    fill: COLOR_TOKENS.ink,
+                    fontSize: 11,
+                    fontFamily: FONT_STACKS.mono,
+                  }}
+                  stroke={COLOR_TOKENS.line}
+                />
+                <YAxis
+                  width={44}
+                  tick={{
+                    fill: COLOR_TOKENS.muted,
+                    fontSize: 11,
+                    fontFamily: FONT_STACKS.mono,
+                  }}
+                  stroke={COLOR_TOKENS.line}
+                />
+                <Tooltip
+                  cursor={{ fill: 'rgba(23, 20, 15, 0.06)' }}
+                  contentStyle={{
+                    backgroundColor: COLOR_TOKENS.paper,
+                    border: `1px solid ${COLOR_TOKENS.line}`,
+                    borderRadius: RADIUS_SCALE.button,
+                    boxShadow: OVERLAY_SHADOW,
+                    color: COLOR_TOKENS.ink,
+                    fontSize: '12px',
+                    fontFamily: FONT_STACKS.mono,
+                  }}
+                  itemStyle={{ color: COLOR_TOKENS.ink }}
+                  labelStyle={{ color: COLOR_TOKENS.ink, fontWeight: 600 }}
+                />
+                <Legend
+                  wrapperStyle={{
+                    fontSize: '12px',
+                    fontFamily: FONT_STACKS.body,
+                    color: COLOR_TOKENS.ink,
+                  }}
+                />
+                <Bar
+                  dataKey="publicCount"
+                  name={data.samples_per_class ? 'Public' : 'Evaluation support'}
+                  stackId="samples"
+                  fill={COLOR_TOKENS.ink}
+                  radius={[0, 0, 0, 0]}
+                />
+                {hasOwnSamples && (
+                  <Bar
+                    dataKey="ownCount"
+                    name="Own webcam"
+                    stackId="samples"
+                    fill={COLOR_TOKENS.accent}
+                    radius={[2, 2, 0, 0]}
+                  />
+                )}
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <EmptyState
+              icon={<ChartBar size={22} weight="regular" />}
+              title="Sample counts unavailable"
+              description="Dataset source counts will appear here when the metrics report includes them."
+            />
+          )}
+        </div>
+      </section>
 
       {/* 6. Figures Gallery */}
-      <Panel className="space-y-4 p-5">
+      <section
+        aria-label="Evaluation figures"
+        className="space-y-4 border-t border-[var(--line)] pt-8"
+      >
         <div>
-          <h2 className="text-sm font-medium text-neutral-200">
-            EDA & Evaluation Figures
+          <h2 className="font-display text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+            Report figures
           </h2>
-          <p className="text-xs text-neutral-400">
-            Click any figure to enlarge
+          <p className="mt-1 text-sm text-[var(--ink-2)]">
+            Select a generated figure to inspect it at full size.
           </p>
         </div>
 
         {figuresLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {Array.from({ length: 3 }).map((_, idx) => (
-              <div key={idx} className="h-52 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
-            ))}
-          </div>
+          <p className="font-mono text-xs text-[var(--muted)]" role="status">
+            Checking for report figures...
+          </p>
         ) : figures.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {figures.map((fig) => (
-              <button
+              <ClickablePanel
                 key={fig.id}
-                type="button"
+                surface="paper"
+                radius="square"
                 onClick={() => setActiveFigure(fig)}
                 aria-haspopup="dialog"
                 aria-label={`Open ${fig.title} figure`}
-                className="glass-surface group overflow-hidden rounded-xl text-left transition-colors hover:border-violet-300/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                className="overflow-hidden"
               >
-                <div className="aspect-[16/10] bg-neutral-950 overflow-hidden">
+                <div className="aspect-[16/10] overflow-hidden bg-[var(--paper-2)] p-2">
                   <img
                     src={fig.url}
                     alt={fig.title}
-                    className="h-full w-full object-contain group-hover:scale-[1.02] transition-transform"
+                    className="h-full w-full object-contain"
                   />
                 </div>
-                <div className="p-3 space-y-1 border-t border-neutral-800/80">
-                  <p className="text-xs font-medium text-neutral-200">
+                <div className="space-y-1 border-t border-[var(--line)] px-4 py-3">
+                  <p className="text-sm font-medium text-[var(--ink)]">
                     {fig.title}
                   </p>
-                  <p className="text-[11px] text-neutral-400 line-clamp-2">
-                    {fig.caption}
-                  </p>
+                  <p className="text-xs text-[var(--ink-2)]">{fig.caption}</p>
                 </div>
-              </button>
+              </ClickablePanel>
             ))}
           </div>
         ) : (
           <EmptyState
-            icon={<BarChart3 size={22} />}
+            icon={<ChartBar size={22} weight="regular" />}
             title="No report figures found"
             description="Add evaluation figure files under frontend/public/reports/figures/ to browse them here."
           />
         )}
-      </Panel>
+      </section>
 
       {seqMetrics && <WordsMetricsSection metrics={seqMetrics} />}
 
@@ -829,9 +1073,9 @@ export function DashboardPage() {
         title={activeFigure?.title ?? 'Evaluation figure'}
       >
         {activeFigure && (
-          <div className="space-y-3">
-            <p className="text-sm text-neutral-400">{activeFigure.caption}</p>
-            <div className="flex max-h-[75vh] items-center justify-center overflow-auto rounded-xl bg-black/30 p-2">
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--ink-2)]">{activeFigure.caption}</p>
+            <div className="flex max-h-[75vh] items-center justify-center overflow-auto border border-[var(--line)] bg-[var(--paper-2)] p-3">
               <img
                 src={activeFigure.url}
                 alt={activeFigure.title}
@@ -841,6 +1085,6 @@ export function DashboardPage() {
           </div>
         )}
       </Modal>
-    </motion.div>
+    </div>
   )
 }

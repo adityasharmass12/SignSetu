@@ -1,24 +1,69 @@
-import { useMemo, useState } from 'react'
-import { Database } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Database } from '@phosphor-icons/react'
 import { EmptyState } from '../../components/ui'
+import { COLOR_TOKENS, OVERLAY_SHADOW } from '../../design/tokens'
 
 interface ConfusionMatrixGridProps {
   classes: string[]
   matrix: number[][]
 }
 
-interface HoveredCell {
+interface ActiveCell {
   trueLabel: string
   predLabel: string
   count: number
   pct: number
+  isDiag: boolean
+  left: number
+  top: number
 }
+
+interface RampColor {
+  bg: string
+  usePaperInk: boolean
+}
+
+/**
+ * Single-hue ramp from --paper (#F3EEE4) to --accent (#B83312).
+ * Adjusts interpolation across the 0.70..0.92 luminance transition band so every
+ * cell maintains at least 4.5:1 WCAG AA text contrast with --ink or --paper.
+ */
+function getRampColor(ratio: number): RampColor {
+  const clamped = Math.max(0, Math.min(1, ratio))
+  if (clamped <= 0) {
+    return { bg: COLOR_TOKENS.paper, usePaperInk: false }
+  }
+
+  let t: number
+  let usePaperInk = false
+  if (clamped < 0.82) {
+    t = (clamped / 0.82) * 0.7
+  } else {
+    t = 0.92 + ((clamped - 0.82) / 0.18) * 0.08
+    usePaperInk = true
+  }
+
+  const r = Math.round(243 + (184 - 243) * t)
+  const g = Math.round(238 + (51 - 238) * t)
+  const b = Math.round(228 + (18 - 228) * t)
+
+  return { bg: `rgb(${r}, ${g}, ${b})`, usePaperInk }
+}
+
+const LEGEND_STEPS = [
+  { label: '0%', ratio: 0 },
+  { label: '25%', ratio: 0.25 },
+  { label: '50%', ratio: 0.5 },
+  { label: '75%', ratio: 0.75 },
+  { label: '100%', ratio: 1 },
+] as const
 
 export function ConfusionMatrixGrid({
   classes,
   matrix,
 }: ConfusionMatrixGridProps) {
-  const [hovered, setHovered] = useState<HoveredCell | null>(null)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const [active, setActive] = useState<ActiveCell | null>(null)
 
   const rowTotals = useMemo(
     () =>
@@ -31,7 +76,7 @@ export function ConfusionMatrixGrid({
   if (!classes.length || !matrix.length) {
     return (
       <EmptyState
-        icon={<Database size={20} />}
+        icon={<Database size={20} weight="regular" />}
         title="Confusion matrix unavailable"
         description="No matrix data was included in this evaluation report."
       />
@@ -40,46 +85,100 @@ export function ConfusionMatrixGrid({
 
   const colCount = classes.length
 
+  const inspectCell = (
+    el: HTMLButtonElement,
+    trueLabel: string,
+    predLabel: string,
+    count: number,
+    pct: number,
+    isDiag: boolean
+  ) => {
+    const container = containerRef.current
+    if (!container) {
+      setActive({ trueLabel, predLabel, count, pct, isDiag, left: 0, top: 0 })
+      return
+    }
+    const containerRect = container.getBoundingClientRect()
+    const cellRect = el.getBoundingClientRect()
+    const rawLeft = cellRect.left - containerRect.left + cellRect.width / 2
+    const clampedLeft = Math.max(88, Math.min(containerRect.width - 88, rawLeft))
+    const rawTop = cellRect.top - containerRect.top - 8
+    setActive({
+      trueLabel,
+      predLabel,
+      count,
+      pct,
+      isDiag,
+      left: clampedLeft,
+      top: Math.max(4, rawTop),
+    })
+  }
+
   return (
-    <div className="space-y-3" aria-label="Confusion matrix">
-      <div className="flex flex-wrap items-center justify-between gap-2 min-h-7 rounded-lg border border-neutral-800 bg-neutral-950/70 px-3 py-1.5 text-xs">
-        {hovered ? (
-          <div className="flex flex-wrap items-center gap-3 font-mono text-neutral-200">
+    <div
+      ref={containerRef}
+      className="relative space-y-3"
+      aria-label="Confusion matrix"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[var(--line)] bg-[var(--paper-2)] px-3 py-2 text-xs">
+        {active ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[var(--ink)]">
             <span>
-              True: <strong className="text-violet-300">{hovered.trueLabel}</strong>
+              True: <strong className="font-semibold">{active.trueLabel}</strong>
             </span>
             <span>
-              Pred: <strong className="text-violet-300">{hovered.predLabel}</strong>
+              Predicted:{' '}
+              <strong className="font-semibold text-[var(--accent)]">
+                {active.predLabel}
+              </strong>
             </span>
             <span>
-              Count: <strong>{hovered.count}</strong> ({hovered.pct.toFixed(1)}%)
+              Count: <strong>{active.count}</strong> ({active.pct.toFixed(1)}%)
             </span>
           </div>
         ) : (
-          <span className="text-neutral-500">
-            Hover any cell to inspect true label, predicted label, count, and row percentage.
+          <span className="text-[var(--muted)]">
+            Hover or focus any cell to inspect true label, predicted label, count, and row share.
           </span>
         )}
-        <span className="text-neutral-500 text-[11px]">
-          Row-normalized intensity (diagonal highlighted)
+        <span className="font-mono text-[11px] text-[var(--muted)]">
+          Row-normalized (% of true class)
         </span>
       </div>
 
-      <div className="overflow-x-auto pb-2">
+      {active && (
         <div
-          className="inline-grid gap-0.5 min-w-max select-none"
+          role="tooltip"
           style={{
-            gridTemplateColumns: `2.25rem repeat(${colCount}, minmax(1.65rem, 1fr))`,
+            left: `${active.left}px`,
+            top: `${active.top}px`,
+            boxShadow: OVERLAY_SHADOW,
           }}
-          onMouseLeave={() => setHovered(null)}
+          className="pointer-events-none absolute z-[var(--z-popover)] -translate-x-1/2 -translate-y-full rounded-[var(--radius-button)] bg-[var(--ink)] px-2.5 py-1.5 font-mono text-[11px] leading-snug text-[var(--paper)] whitespace-nowrap"
         >
-          <div className="h-7 flex items-center justify-center text-[10px] font-mono text-neutral-500">
-            T\P
+          <span>
+            {active.trueLabel} {'->'} {active.predLabel}: {active.count} ({active.pct.toFixed(1)}%)
+          </span>
+        </div>
+      )}
+
+      <div
+        className="overflow-x-auto border border-[var(--line)] bg-[var(--paper)]"
+        onMouseLeave={() => setActive(null)}
+      >
+        <div
+          className="inline-grid min-w-max gap-px bg-[var(--line)] select-none"
+          style={{
+            gridTemplateColumns: `3rem repeat(${colCount}, minmax(1.85rem, 1fr))`,
+          }}
+        >
+          <div className="flex h-8 items-center justify-center bg-[var(--paper-2)] font-mono text-[10px] font-medium text-[var(--muted)]">
+            T \ P
           </div>
           {classes.map((predLbl) => (
             <div
               key={`col-${predLbl}`}
-              className="h-7 flex items-center justify-center text-[11px] font-mono font-medium text-neutral-400"
+              className="flex h-8 items-center justify-center bg-[var(--paper-2)] px-1 font-mono text-[11px] font-medium text-[var(--ink-2)]"
             >
               {predLbl}
             </div>
@@ -91,7 +190,7 @@ export function ConfusionMatrixGrid({
 
             return (
               <div key={`row-${trueLbl}`} className="contents">
-                <div className="sticky left-0 z-10 h-7 bg-neutral-900/95 flex items-center justify-center text-[11px] font-mono font-medium text-neutral-300 border-r border-neutral-800">
+                <div className="sticky left-0 z-10 flex h-8 items-center justify-center border-r border-[var(--line)] bg-[var(--paper-2)] px-1 font-mono text-[11px] font-medium text-[var(--ink)]">
                   {trueLbl}
                 </div>
 
@@ -100,41 +199,49 @@ export function ConfusionMatrixGrid({
                   const ratio = total > 0 ? count / total : 0
                   const pct = ratio * 100
                   const isDiag = rIdx === cIdx
-                  const alpha =
-                    count === 0 ? 0.04 : Math.min(0.95, 0.16 + ratio * 0.8)
+                  const { bg, usePaperInk } = getRampColor(ratio)
+                  const textColorClass =
+                    count === 0
+                      ? 'text-[var(--muted)]'
+                      : usePaperInk
+                        ? 'text-[var(--paper)]'
+                        : 'text-[var(--ink)]'
 
                   return (
-                    <div
+                    <button
                       key={`${trueLbl}-${predLbl}`}
-                      role="img"
-                      onMouseEnter={() =>
-                        setHovered({
-                          trueLabel: trueLbl,
-                          predLabel: predLbl,
+                      type="button"
+                      onMouseEnter={(e) =>
+                        inspectCell(
+                          e.currentTarget,
+                          trueLbl,
+                          predLbl,
                           count,
                           pct,
-                        })
+                          isDiag
+                        )
                       }
-                      title={`True ${trueLbl} -> Pred ${predLbl}: ${count} (${pct.toFixed(1)}%)`}
-                      className={`h-7 flex items-center justify-center text-[10px] font-mono rounded-sm transition-transform hover:scale-110 hover:z-20 cursor-default ${
-                        isDiag
-                          ? 'ring-1 ring-violet-300/80 font-semibold text-white'
-                          : count > 0
-                            ? 'text-neutral-200'
-                            : 'text-neutral-600'
-                      }`}
+                      onFocus={(e) =>
+                        inspectCell(
+                          e.currentTarget,
+                          trueLbl,
+                          predLbl,
+                          count,
+                          pct,
+                          isDiag
+                        )
+                      }
+                      onBlur={() => setActive(null)}
                       aria-label={`True ${trueLbl}, predicted ${predLbl}, ${count} samples, ${pct.toFixed(1)} percent of row`}
-                      style={{
-                        backgroundColor:
-                          count === 0
-                            ? 'rgba(38, 38, 38, 0.45)'
-                            : isDiag
-                              ? `rgba(124, 58, 237, ${alpha})`
-                              : `rgba(167, 139, 250, ${alpha * 0.72})`,
-                      }}
+                      style={{ backgroundColor: bg }}
+                      className={`relative flex h-8 items-center justify-center font-mono text-[11px] tabular-nums transition-opacity focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--ink)] hover:opacity-90 ${
+                        isDiag
+                          ? 'font-semibold outline-1 -outline-offset-2 outline-[var(--ink)]'
+                          : ''
+                      } ${textColorClass}`}
                     >
                       {count > 0 ? count : ''}
-                    </div>
+                    </button>
                   )
                 })}
               </div>
@@ -142,16 +249,36 @@ export function ConfusionMatrixGrid({
           })}
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/[0.07] pt-3 text-[11px] text-neutral-400" aria-label="Confusion matrix legend">
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded-sm border border-violet-200/70 bg-violet-500/80" aria-hidden="true" />
-          Diagonal: correct predictions
+
+      <div
+        className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--line)] pt-3 text-xs text-[var(--ink-2)]"
+        aria-label="Confusion matrix legend"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-medium text-[var(--ink)]">Row share scale:</span>
+          <div className="flex items-center gap-2">
+            {LEGEND_STEPS.map((step) => {
+              const { bg } = getRampColor(step.ratio)
+              return (
+                <span key={step.label} className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                  <span
+                    className="h-3.5 w-3.5 border border-[var(--line)]"
+                    style={{ backgroundColor: bg }}
+                    aria-hidden="true"
+                  />
+                  {step.label}
+                </span>
+              )
+            })}
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-2 text-xs text-[var(--muted)]">
+          <span
+            className="h-3.5 w-3.5 border border-[var(--ink)] bg-[var(--accent)]"
+            aria-hidden="true"
+          />
+          Framed cell: diagonal (true equals predicted)
         </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded-sm bg-violet-300/60" aria-hidden="true" />
-          Off-diagonal: misclassifications
-        </span>
-        <span className="text-neutral-500">Cell intensity reflects the share of its true-label row.</span>
       </div>
     </div>
   )
