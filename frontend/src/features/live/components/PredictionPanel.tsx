@@ -1,14 +1,23 @@
 import { motion, useReducedMotion } from 'framer-motion'
-import { Activity, CircleHelp, ShieldCheck } from 'lucide-react'
+import { ArrowsClockwise, Hand, WarningCircle } from '@phosphor-icons/react'
+import { springSnappy } from '../../../design/motion'
 import type { ClassifierMetadata, Prediction } from '../../../lib/classifier'
 import { isNoneLetter, requiresStrictTwoHands } from '../../../lib/lettersConfig'
 import type { StablePrediction } from '../../../lib/smoothing'
-import { springSnappy } from '../../../design/motion'
-import { Chip, Panel, ProgressBar, ProgressRing, Slider } from '../../../components/ui'
+import {
+  Button,
+  Chip,
+  EmptyState,
+  Panel,
+  ProgressBar,
+  ProgressRing,
+  Slider,
+} from '../../../components/ui'
 
 interface PredictionPanelProps {
   modelStatus: 'loading' | 'ready' | 'error'
   modelError?: string
+  onRetryModel?: () => void
   metadata: ClassifierMetadata | null
   handsDetected: number
   top3: Prediction[]
@@ -27,6 +36,7 @@ interface PredictionPanelProps {
 export function PredictionPanel({
   modelStatus,
   modelError,
+  onRetryModel,
   metadata,
   handsDetected,
   top3,
@@ -59,158 +69,212 @@ export function PredictionPanel({
 
   let statusNote = 'Show one or both hands to classify'
   if (modelStatus === 'loading') {
-    statusNote = 'Loading recognition model…'
+    statusNote = 'Loading classifier...'
   } else if (modelStatus === 'error') {
-    statusNote = modelError || 'The recognition model could not be loaded.'
+    statusNote = modelError || 'The recognition model failed to load.'
   } else if (handsDetected > 0) {
     if (isNoSign) {
       statusNote = 'No sign detected'
     } else if (needsTwoHandsHint) {
-      statusNote = 'This sign needs both hands'
+      statusNote = `Show both hands for "${displayLetter}"`
     } else if (lockedLabel && stable?.label === lockedLabel) {
-      statusNote = `Committed “${lockedLabel}” · lower or change your hand`
+      statusNote = `Committed "${lockedLabel}"`
     } else if (stable) {
-      statusNote = `Holding “${stable.label}” · keep steady`
+      statusNote = `Holding "${stable.label}"`
     } else if (activeTop) {
-      statusNote = 'Stabilizing prediction…'
+      statusNote = 'Stabilizing sign'
     }
   }
 
+  if (modelStatus === 'error') {
+    return (
+      <Panel surface="paper" className="flex h-full flex-col justify-center p-6">
+        <EmptyState
+          surface="raised"
+          icon={<WarningCircle size={22} weight="regular" />}
+          title="Classifier unavailable"
+          description={modelError || 'Could not load the static letters ONNX model.'}
+          action={
+            onRetryModel && (
+              <Button
+                variant="primary"
+                icon={<ArrowsClockwise size={15} weight="regular" />}
+                onClick={onRetryModel}
+              >
+                Retry model load
+              </Button>
+            )
+          }
+        />
+      </Panel>
+    )
+  }
+
   return (
-    <Panel className="flex h-full flex-col gap-6 p-5 sm:p-6">
-      <div className="flex items-start justify-between gap-3">
+    <Panel surface="paper" className="flex h-full flex-col gap-5 p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="font-display text-lg font-semibold tracking-tight text-white">Recognition</h2>
-            <CircleHelp className="text-neutral-500" size={14} aria-hidden="true" />
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-neutral-400">{statusNote}</p>
+          <h2 className="font-display text-lg font-semibold text-[var(--ink)]">
+            Detected letter
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--ink-2)]">{statusNote}</p>
         </div>
-        <Chip
-          tone={modelStatus === 'ready' ? 'ok' : modelStatus === 'error' ? 'err' : 'neutral'}
-          className="shrink-0"
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${modelStatus === 'ready' ? 'bg-[var(--ok)]' : modelStatus === 'error' ? 'bg-[var(--err)]' : 'bg-[var(--muted)]'}`} />
+        <Chip tone={modelStatus === 'ready' ? 'ok' : 'neutral'} className="shrink-0">
           {modelStatus === 'ready' && metadata
             ? `${metadata.numClasses} classes`
-            : modelStatus === 'error'
-              ? 'Model error'
-              : 'Loading'}
+            : 'Loading'}
         </Chip>
       </div>
 
-      <div className="flex items-center gap-4 sm:gap-5">
-        <motion.div
-          key={displayLetter}
-          initial={reducedMotion ? false : { opacity: 0.5, scale: 0.84, y: 4 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={springSnappy}
-          aria-live="polite"
-          aria-atomic="true"
-          className={`font-display grid h-24 w-24 shrink-0 place-items-center rounded-[1.4rem] border text-center transition-colors sm:h-28 sm:w-28 ${
-            isNoSign
-              ? 'border-white/[0.08] bg-black/20 px-2 text-base font-medium text-neutral-400'
-              : stable
-                ? 'border-violet-300/25 bg-gradient-to-br from-violet-400/20 to-cyan-300/[0.07] text-5xl font-semibold text-white shadow-[0_0_40px_rgb(139_92_246/13%)] sm:text-6xl'
-                : 'border-white/[0.08] bg-black/20 text-5xl font-medium text-neutral-500 sm:text-6xl'
-          }`}
-        >
-          {displayLetter}
-        </motion.div>
-        <div className="min-w-0 flex-1 space-y-4">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-neutral-400">Confidence</span>
-            <span className="font-mono text-sm text-neutral-100">{(displayConfidence * 100).toFixed(1)}%</span>
-          </div>
-          <div className="relative">
-            <ProgressBar value={displayConfidence * 100} tone={displayConfidence >= threshold ? 'accent' : 'muted'} />
-            <span
-              className="absolute -top-1.5 h-5 w-px bg-white/70"
-              style={{ left: `${threshold * 100}%` }}
-              title={`Threshold: ${Math.round(threshold * 100)}%`}
-            />
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-neutral-500">
-            <Activity size={13} className="text-violet-300" />
-            {stable ? 'Prediction is stable' : 'Stabilizing prediction'}
-          </div>
+      {/* (a) Detected letter (120px Instrument Serif italic) + (b) hold ring */}
+      <div className="flex items-center justify-between gap-4 border-b border-[var(--line)] pb-5">
+        <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
+          <motion.div
+            key={displayLetter}
+            initial={reducedMotion ? false : { opacity: 0.4, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={springSnappy}
+          >
+            {isNoSign ? (
+              <span className="block font-sans text-2xl font-medium text-[var(--muted)]">
+                No sign
+              </span>
+            ) : (
+              <span
+                className={`block font-serif italic leading-[0.88] tracking-[-0.03em] ${
+                  stable
+                    ? 'text-[var(--accent)]'
+                    : rawDisplayLabel === '--'
+                      ? 'text-[var(--muted)]'
+                      : 'text-[var(--ink)]'
+                }`}
+                style={{ fontSize: 'clamp(4.75rem, 9vw, 7.5rem)' }}
+              >
+                {displayLetter}
+              </span>
+            )}
+          </motion.div>
+        </div>
+
+        <div className="flex shrink-0 flex-col items-center gap-2 text-center">
+          <ProgressRing
+            value={isNoSign ? 0 : holdProgress}
+            size={68}
+            stroke={4}
+            tone="accent"
+            label="Hold to commit progress"
+          >
+            {Math.round((isNoSign ? 0 : holdProgress) * 100)}%
+          </ProgressRing>
+          <span className="text-[11px] text-[var(--muted)]">
+            {isNoSign ? 'Hold reset' : `Hold ${(holdMs / 1000).toFixed(1)}s`}
+          </span>
         </div>
       </div>
 
       {needsTwoHandsHint && (
-        <div role="status" className="flex items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] px-3 py-2.5 text-xs text-amber-100">
-          <ShieldCheck size={15} />
-          Show both hands to confirm “{displayLetter}”.
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-[var(--radius-chip)] border border-[var(--accent)] bg-[var(--paper-2)] px-3 py-2 text-xs text-[var(--ink)]"
+        >
+          <Hand size={15} weight="regular" className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <span>Show both hands to confirm &ldquo;{displayLetter}&rdquo;.</span>
         </div>
       )}
 
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-neutral-400">Top candidates</h3>
-          <span className="text-[10px] text-neutral-600">Live ranking</span>
+      {/* (c) Confidence in Martian Mono + 2px bar */}
+      <div className="space-y-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--ink-2)]">Confidence</span>
+          <span className="font-mono text-sm font-medium tabular-nums text-[var(--ink)]">
+            {(displayConfidence * 100).toFixed(1)}%
+          </span>
         </div>
-        {handsDetected > 0 && top3.length ? (
-          <div className="space-y-3" aria-live="polite">
-            {top3.map((item, index) => (
-              <motion.div
-                key={item.label}
-                layout={!reducedMotion}
-                initial={reducedMotion ? false : { opacity: 0, x: 8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ ...springSnappy, delay: reducedMotion ? 0 : index * 0.035 }}
-                className="space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className={index === 0 ? 'font-medium text-neutral-100' : 'text-neutral-400'}>
-                    <span className="mr-2 font-mono text-neutral-600">0{index + 1}</span>
-                    {isNoneLetter(item.label) ? 'No sign' : item.label}
-                  </span>
-                  <span className="font-mono text-neutral-300">{(item.confidence * 100).toFixed(1)}%</span>
-                </div>
-                <ProgressBar
-                  value={item.confidence * 100}
-                  className="h-1.5"
-                  tone={index === 0 ? 'accent' : 'muted'}
-                />
-              </motion.div>
-            ))}
-          </div>
-        ) : (
-          <p className="rounded-xl border border-dashed border-white/[0.08] px-3 py-4 text-xs text-neutral-500">
-            {modelStatus === 'error' ? 'Model unavailable — check the error above.' : 'Show a hand to see live candidate signs.'}
-          </p>
-        )}
-      </div>
-
-      <div className="mt-auto flex items-center gap-4 border-t border-white/[0.07] pt-5">
-        <ProgressRing value={isNoSign ? 0 : holdProgress} size={62} stroke={4} label="Hold to commit progress">
-          <span className="font-mono text-[10px] text-neutral-200">{Math.round((isNoSign ? 0 : holdProgress) * 100)}%</span>
-        </ProgressRing>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-neutral-200">Hold to commit</p>
-          <p className="mt-1 text-[11px] text-neutral-500">
-            {isNoSign ? 'No sign resets the hold timer' : `Keep the same sign steady for ${(holdMs / 1000).toFixed(1)} seconds`}
-          </p>
-        </div>
-        <div className="w-[38%] min-w-28">
-          <Slider
-            label="Stability"
-            value={threshold}
-            min={0.5}
-            max={0.95}
-            step={0.05}
-            onChange={onThresholdChange}
+        <div className="relative py-1">
+          <ProgressBar
+            value={displayConfidence * 100}
+            tone={displayConfidence >= threshold ? 'accent' : 'muted'}
+            label="Prediction confidence"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-0 h-3 w-px bg-[var(--ink)]"
+            style={{ left: `${threshold * 100}%` }}
+            title={`Threshold: ${Math.round(threshold * 100)}%`}
           />
         </div>
       </div>
 
-      {showDebug && (
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/[0.07] bg-black/20 p-3 font-mono text-[10px] text-neutral-400">
-          <span>Feature vector</span><span className="text-right text-neutral-200">{featureLength}</span>
-          <span>Model input</span><span className="text-right text-neutral-200">{metadata?.inputSize ?? 'dynamic'}</span>
-          <span>Inference</span><span className="text-right text-neutral-200">{inferenceMs.toFixed(2)} ms</span>
-          <span>Smoothing window</span><span className="text-right text-neutral-200">{smootherCount} / 12</span>
+      {/* (d) Top 3 candidates as a plain ruled list */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+          <h3 className="font-mono uppercase tracking-wider">Top candidates</h3>
+          <span className="font-mono">Share</span>
         </div>
+        {handsDetected > 0 && top3.length > 0 ? (
+          <ol
+            aria-live="polite"
+            className="divide-y divide-[var(--line)] border-y border-[var(--line)]"
+          >
+            {top3.map((item, index) => {
+              const name = isNoneLetter(item.label) ? 'No sign' : item.label
+              return (
+                <li key={item.label} className="space-y-1.5 py-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span
+                      className={
+                        index === 0
+                          ? 'font-semibold text-[var(--ink)]'
+                          : 'text-[var(--ink-2)]'
+                      }
+                    >
+                      <span className="mr-2 font-mono text-[var(--muted)]">
+                        0{index + 1}
+                      </span>
+                      {name}
+                    </span>
+                    <span className="font-mono tabular-nums text-[var(--ink)]">
+                      {(item.confidence * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <ProgressBar
+                    value={item.confidence * 100}
+                    tone={index === 0 ? 'accent' : 'muted'}
+                  />
+                </li>
+              )
+            })}
+          </ol>
+        ) : (
+          <p className="border-y border-[var(--line)] py-4 text-xs text-[var(--muted)]">
+            Show a hand to rank live candidates.
+          </p>
+        )}
+      </div>
+
+      {/* (e) Stability threshold slider */}
+      <div className="mt-auto border-t border-[var(--line)] pt-4">
+        <Slider
+          label="Stability threshold"
+          value={threshold}
+          min={0.5}
+          max={0.95}
+          step={0.05}
+          onChange={onThresholdChange}
+        />
+      </div>
+
+      {showDebug && (
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[var(--line)] pt-3 font-mono text-[11px] tabular-nums text-[var(--ink-2)]">
+          <dt className="text-[var(--muted)]">Feature length</dt>
+          <dd className="text-right">{featureLength}</dd>
+          <dt className="text-[var(--muted)]">Model input</dt>
+          <dd className="text-right">{metadata?.inputSize ?? 'dynamic'}</dd>
+          <dt className="text-[var(--muted)]">Inference</dt>
+          <dd className="text-right">{inferenceMs.toFixed(2)} ms</dd>
+          <dt className="text-[var(--muted)]">Smoothing window</dt>
+          <dd className="text-right">{smootherCount} / 12</dd>
+        </dl>
       )}
     </Panel>
   )

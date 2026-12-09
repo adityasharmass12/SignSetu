@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision'
-import { CircleHelp, Sparkles } from 'lucide-react'
+import { Bug } from '@phosphor-icons/react'
+import { useSearchParams } from 'react-router'
 import {
   LiveSessionPanel,
   type ConfidencePoint,
@@ -11,24 +11,7 @@ import { PredictionPanel } from './components/PredictionPanel'
 import { SentenceBar } from './components/SentenceBar'
 import { SettingsDrawer } from './components/SettingsDrawer'
 import { WebcamView } from './components/WebcamView'
-import { Chip, Tabs, Tooltip } from '../../components/ui'
-import { useSearchParams } from 'react-router'
-
-const WordPredictionPanel = lazy(() =>
-  import('./components/WordPredictionPanel').then((m) => ({
-    default: m.WordPredictionPanel,
-  }))
-)
-
-const FIRST_LOAD_CACHE_KEY = 'signsetu.assetsCached.v1'
-
-function readFirstLoadFlag(): boolean {
-  try {
-    return window.localStorage.getItem(FIRST_LOAD_CACHE_KEY) !== '1'
-  } catch {
-    return true
-  }
-}
+import { Button, Chip, Panel, Tabs, Tooltip } from '../../components/ui'
 import {
   classifyFeatures,
   initClassifier,
@@ -56,6 +39,22 @@ import { PredictionSmoother, type StablePrediction } from '../../lib/smoothing'
 import type { WordClassifierMetadata } from '../../lib/wordClassifier'
 import { WordCommitController } from '../../lib/wordCommit'
 
+const WordPredictionPanel = lazy(() =>
+  import('./components/WordPredictionPanel').then((m) => ({
+    default: m.WordPredictionPanel,
+  }))
+)
+
+const FIRST_LOAD_CACHE_KEY = 'signsetu.assetsCached.v1'
+
+function readFirstLoadFlag(): boolean {
+  try {
+    return window.localStorage.getItem(FIRST_LOAD_CACHE_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
+
 const MIN_INFERENCE_INTERVAL_MS = 66
 const WORD_SAMPLE_INTERVAL_MS = 1000 / SEQUENCE_FPS
 const WORD_INFERENCE_STRIDE = 5
@@ -78,7 +77,6 @@ function formatTime(tsMs: number): string {
 export function LivePage() {
   const [mode, setMode] = useState<'letters' | 'words'>('letters')
   const [searchParams, setSearchParams] = useSearchParams()
-  const reducedMotion = useReducedMotion()
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings())
   const [settingsOpen, setSettingsOpen] = useState<boolean>(
     () => searchParams.get('settings') === '1'
@@ -92,6 +90,7 @@ export function LivePage() {
     'loading'
   )
   const [modelError, setModelError] = useState<string>('')
+  const [modelRetryCount, setModelRetryCount] = useState<number>(0)
   const [metadata, setMetadata] = useState<ClassifierMetadata | null>(null)
   const [handsDetected, setHandsDetected] = useState<number>(0)
   const [top3, setTop3] = useState<Prediction[]>([])
@@ -165,6 +164,7 @@ export function LivePage() {
     null
   )
   const wordModelReadyRef = useRef(false)
+  const wordModelUnavailableRef = useRef(false)
   const wordInFlightRef = useRef(false)
   const wordBufferRef = useRef<Float32Array[]>([])
   const wordLastSampleAtRef = useRef(0)
@@ -202,6 +202,7 @@ export function LivePage() {
         if (!mounted) return
         setMetadata(meta)
         setModelStatus('ready')
+        setModelError('')
         modelReadyRef.current = true
       })
       .catch((err) => {
@@ -214,7 +215,7 @@ export function LivePage() {
     return () => {
       mounted = false
     }
-  }, [])
+  }, [modelRetryCount])
 
   useEffect(() => {
     if (modelStatus === 'ready' && trackerStatus === 'ready') {
@@ -227,7 +228,9 @@ export function LivePage() {
   }, [modelStatus, trackerStatus])
 
   useEffect(() => {
-    if (mode !== 'words' || wordModelReadyRef.current) return
+    if (mode !== 'words' || wordModelReadyRef.current || wordModelUnavailableRef.current) {
+      return
+    }
     let mounted = true
     import('../../lib/wordClassifier')
       .then(async (mod) => {
@@ -240,6 +243,7 @@ export function LivePage() {
       })
       .catch((err) => {
         if (!mounted) return
+        wordModelUnavailableRef.current = true
         setWordModelStatus('error')
         setWordModelError(
           err instanceof Error ? err.message : 'Failed to load word model'
@@ -249,6 +253,13 @@ export function LivePage() {
       mounted = false
     }
   }, [mode])
+
+  const handleRetryModel = useCallback(() => {
+    modelReadyRef.current = false
+    setModelStatus('loading')
+    setModelError('')
+    setModelRetryCount((c) => c + 1)
+  }, [])
 
   const recordChartPoint = useCallback(
     (label: string, confidence: number, infMs: number) => {
@@ -386,7 +397,7 @@ export function LivePage() {
             ])
           }
         })
-        .catch(() => { })
+        .catch(() => {})
         .finally(() => {
           inFlightRef.current = false
         })
@@ -396,7 +407,7 @@ export function LivePage() {
 
   const handleLandmarks = useCallback(
     (landmarks: NormalizedLandmark[][], detected: number) => {
-      if (modeRef.current !== 'words') return
+      if (modeRef.current !== 'words' || wordModelUnavailableRef.current) return
       if (displayedHandsRef.current !== detected) {
         displayedHandsRef.current = detected
         setHandsDetected(detected)
@@ -440,7 +451,9 @@ export function LivePage() {
       }
 
       const wordClassifier = wordClassifierModuleRef.current
-      if (!wordModelReadyRef.current || wordInFlightRef.current || !wordClassifier) return
+      if (!wordModelReadyRef.current || wordInFlightRef.current || !wordClassifier) {
+        return
+      }
 
       const built = buildSequence(buf, seqLen)
       wordInFlightRef.current = true
@@ -485,7 +498,7 @@ export function LivePage() {
             ])
           }
         })
-        .catch(() => { })
+        .catch(() => {})
         .finally(() => {
           wordInFlightRef.current = false
         })
@@ -523,30 +536,22 @@ export function LivePage() {
 
   const activeSeqLen = wordMeta?.seqLength ?? SEQUENCE_LENGTH
   const activeMinHandFrames = Math.ceil(activeSeqLen * 0.5)
-  const isInitialLoading = modelStatus === 'loading' || trackerStatus === 'loading'
 
   return (
-    <motion.div
-      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2 }}
-      className="space-y-7"
-    >
-      <section className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-        <div className="max-w-2xl">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Chip tone="accent"><Sparkles size={12} /> Live interpreter</Chip>
-            <Chip><span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" />On-device recognition</Chip>
-          </div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.045em] text-white sm:text-4xl">
-            Sign to <span className="bg-gradient-to-r from-violet-300 to-cyan-200 bg-clip-text text-transparent">sentence.</span>
+    <div className="space-y-6">
+      <section className="flex flex-col justify-between gap-4 border-b border-[var(--line)] pb-6 md:flex-row md:items-end">
+        <div className="space-y-2">
+          <Chip>On-device webcam recognition</Chip>
+          <h1 className="font-display text-3xl font-semibold text-[var(--ink)] sm:text-4xl">
+            Live sign recognition
           </h1>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-neutral-400">
-            Hold an Indian Sign Language sign in view. Your camera is processed locally, with no video uploaded.
+          <p className="max-w-xl text-sm text-[var(--ink-2)]">
+            Hold a static Indian Sign Language sign in frame. All video processing runs in your browser.
           </p>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 md:justify-end">
-          <Tabs
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs<'letters' | 'words'>
             label="Recognition mode"
             value={mode}
             onChange={(nextMode) => setMode(nextMode)}
@@ -555,69 +560,50 @@ export function LivePage() {
               { id: 'words', label: 'Words' },
             ]}
           />
-          <div className="flex items-center gap-2">
-            <Tooltip content={settings.showDebug ? 'Hide diagnostic details' : 'Show diagnostic details'}>
-              <button
-                type="button"
-                onClick={handleToggleDebug}
-                aria-label={settings.showDebug ? 'Hide debug details' : 'Show debug details'}
-                aria-pressed={settings.showDebug}
-                className={`grid h-10 w-10 place-items-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${settings.showDebug ? 'border-violet-300/25 bg-violet-300/10 text-violet-100' : 'border-white/[0.08] bg-white/[0.03] text-neutral-400 hover:text-white'}`}
-              >
-                <CircleHelp size={17} />
-              </button>
-            </Tooltip>
-          </div>
+          <Tooltip
+            content={
+              settings.showDebug
+                ? 'Hide diagnostic readout'
+                : 'Show diagnostic readout'
+            }
+          >
+            <Button
+              size="sm"
+              variant="secondary"
+              active={settings.showDebug}
+              onClick={handleToggleDebug}
+              aria-pressed={settings.showDebug}
+              icon={<Bug size={15} weight="regular" />}
+            >
+              Debug
+            </Button>
+          </Tooltip>
         </div>
       </section>
 
-      {isFirstLoad && isInitialLoading && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="glass-surface flex items-center gap-3 rounded-xl px-4 py-3"
-        >
-          <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-violet-300 border-r-transparent" />
-          <div className="text-xs text-neutral-200">
-            <span className="font-medium text-neutral-100">
-              Loading hand tracking and sign models...
-            </span>{' '}
-            <span className="text-neutral-400">
-              first load downloads about 15 MB, later visits use the cache
-            </span>
-          </div>
-        </div>
-      )}
-
       {!onboardingDismissed && (
-        <div
+        <Panel
+          surface="raised"
           role="region"
           aria-label="Quick start guide"
-          className="glass-surface flex flex-col justify-between gap-3 rounded-xl px-4 py-3 sm:flex-row sm:items-center"
+          className="flex flex-col justify-between gap-3 px-4 py-3 sm:flex-row sm:items-center"
         >
-          <div className="space-y-1 text-xs text-neutral-200">
-            <p className="font-medium text-violet-100">
-              Tips for best recognition
-            </p>
-            <p className="text-neutral-300">
-              Keep your hand(s) fully in frame about 50 cm from the camera with
-              even lighting and a plain background. Hold each letter steady for a
-              moment to commit it. Video stays strictly local in your browser and
-              is never uploaded.
-            </p>
-          </div>
-          <button
-            type="button"
+          <p className="text-xs leading-relaxed text-[var(--ink-2)]">
+            Keep hands about 50 cm from the camera with even lighting. Hold a sign steady to commit a letter. Video never leaves your browser.
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={handleDismissOnboarding}
-            aria-label="Dismiss quick start hint"
-            className="shrink-0 self-start rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 sm:self-center"
+            className="shrink-0 self-start sm:self-center"
           >
-            Got it
-          </button>
-        </div>
+            Dismiss
+          </Button>
+        </Panel>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 xl:gap-6">
+      {/* Desktop: 7-column camera stage left, 5-column reading panel right */}
+      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <WebcamView
             onFeatures={handleFeatures}
@@ -626,6 +612,8 @@ export function LivePage() {
             mirrorView={settings.mirrorView}
             showLandmarks={settings.showLandmarks}
             committing={holdProgress >= 0.92}
+            modelStatus={modelStatus}
+            isFirstLoad={isFirstLoad}
           />
         </div>
         <div className="lg:col-span-5">
@@ -633,6 +621,7 @@ export function LivePage() {
             <PredictionPanel
               modelStatus={modelStatus}
               modelError={modelError}
+              onRetryModel={handleRetryModel}
               metadata={metadata}
               handsDetected={handsDetected}
               top3={top3}
@@ -650,10 +639,9 @@ export function LivePage() {
           ) : (
             <Suspense
               fallback={
-                <div className="glass-surface flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-2xl p-6">
-                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-violet-300 border-r-transparent" />
-                  <p className="text-sm text-neutral-300">Loading Words mode…</p>
-                </div>
+                <Panel surface="paper" className="flex h-full items-center justify-center p-6">
+                  <p className="text-sm text-[var(--muted)]">Loading Words mode...</p>
+                </Panel>
               }
             >
               <WordPredictionPanel
@@ -706,6 +694,6 @@ export function LivePage() {
         onChange={setSettings}
         onClose={() => setSettingsOpen(false)}
       />
-    </motion.div>
+    </div>
   )
 }

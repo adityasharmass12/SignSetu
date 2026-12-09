@@ -1,15 +1,15 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import {
-  Clipboard,
+  Backspace,
   Copy,
-  Delete,
-  Mic2,
-  Space,
-  Trash2,
-} from 'lucide-react'
+  Minus,
+  SpeakerHigh,
+  SpeakerSlash,
+  Trash,
+} from '@phosphor-icons/react'
 import { useCallback, useEffect, useState } from 'react'
-import { springSnappy } from '../../../design/motion'
-import { Button, Kbd, Panel, Toast, ToastRegion, Tooltip } from '../../../components/ui'
+import { DURATION_FAST } from '../../../design/motion'
+import { Button, Kbd, Panel, Toast, ToastRegion } from '../../../components/ui'
 
 interface SentenceBarProps {
   sentence: string
@@ -50,10 +50,10 @@ export function SentenceBar({
     if (!sentence) return
     try {
       await navigator.clipboard.writeText(sentence)
-      setToast('Output copied to clipboard')
+      setToast('Copied transcript to clipboard')
     } catch (error) {
       console.error('Unable to copy output text:', error)
-      setToast('Clipboard access failed. Check browser permissions.')
+      setToast('Clipboard permission denied')
     }
   }, [sentence])
 
@@ -63,7 +63,8 @@ export function SentenceBar({
       const target = event.target
       if (
         target instanceof HTMLElement &&
-        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+        (target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
       ) {
         return
       }
@@ -90,13 +91,12 @@ export function SentenceBar({
   }, [handleCopy, handleSpeak, onBackspace, onClear, onSpace])
 
   return (
-    <Panel className="space-y-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-display text-sm font-semibold text-neutral-100">Output text</h2>
-          <p className="mt-1 text-[11px] text-neutral-500">Build a phrase from recognized signs</p>
-        </div>
-        <span className="rounded-full border border-white/[0.07] bg-black/20 px-2.5 py-1 font-mono text-[11px] text-neutral-400">
+    <Panel surface="raised" className="space-y-4 p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-base font-semibold text-[var(--ink)]">
+          Output transcript
+        </h2>
+        <span className="font-mono text-xs tabular-nums text-[var(--muted)]">
           {sentence.length} {sentence.length === 1 ? 'character' : 'characters'}
         </span>
       </div>
@@ -104,69 +104,99 @@ export function SentenceBar({
       <div
         aria-live="polite"
         aria-atomic="true"
-        className="min-h-[76px] rounded-xl border border-white/[0.07] bg-black/25 px-4 py-3.5"
+        className="min-h-24 rounded-[var(--radius-chip)] border border-[var(--line)] bg-[var(--paper-2)] px-4 py-4"
       >
         {sentence ? (
-          <p aria-label={sentence} className="break-words text-lg leading-relaxed tracking-wide text-neutral-100 sm:text-xl">
+          <p
+            aria-label={sentence}
+            className="break-words font-sans text-xl leading-relaxed text-[var(--ink)] sm:text-2xl"
+          >
             {Array.from(sentence).map((character, index) => (
               <motion.span
                 key={`${index}-${character}`}
                 aria-hidden="true"
-                initial={reducedMotion ? false : { opacity: 0, y: 7 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ ...springSnappy, delay: reducedMotion ? 0 : Math.min(index * 0.012, 0.18) }}
-                className="inline-block"
+                initial={reducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: DURATION_FAST }}
               >
                 {character === ' ' ? '\u00a0' : character}
               </motion.span>
             ))}
-            <span className="ml-1 inline-block h-5 w-px animate-pulse bg-violet-300 align-middle" aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className={`ml-1 inline-block h-6 w-0.5 bg-[var(--accent)] align-middle ${
+                reducedMotion ? '' : 'caret-blink'
+              }`}
+            />
           </p>
         ) : (
-          <div className="flex min-h-12 items-center gap-3 text-sm text-neutral-500">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.06] bg-white/[0.025] text-neutral-500">
-              <Clipboard size={15} />
-            </span>
-            <span>Hold a sign steadily to begin your message.</span>
-          </div>
+          <p className="flex min-h-14 items-center text-base text-[var(--muted)]">
+            <span>Hold a steady sign to add characters here.</span>
+            <span
+              aria-hidden="true"
+              className={`ml-2 inline-block h-5 w-0.5 bg-[var(--accent)] ${
+                reducedMotion ? '' : 'caret-blink'
+              }`}
+            />
+          </p>
         )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Tooltip content="Insert a space · Alt + Space">
-            <Button size="sm" onClick={onSpace} icon={<Space size={14} />}>
-              Space <Kbd>Alt ␠</Kbd>
-            </Button>
-          </Tooltip>
-          <Tooltip content="Remove the last character · Alt + Backspace">
-            <Button size="sm" onClick={onBackspace} disabled={!sentence} icon={<Delete size={14} />}>
-              Backspace <Kbd>Alt ⌫</Kbd>
-            </Button>
-          </Tooltip>
-          <Tooltip content="Clear the message · Alt + Shift + Backspace">
-            <Button size="sm" onClick={onClear} disabled={!sentence} icon={<Trash2 size={14} />}>
-              Clear <Kbd>Alt ⇧⌫</Kbd>
-            </Button>
-          </Tooltip>
-          <Tooltip content="Copy output · Alt + C">
-            <Button size="sm" onClick={() => void handleCopy()} disabled={!sentence} icon={<Copy size={14} />}>
-              Copy <Kbd>Alt C</Kbd>
-            </Button>
-          </Tooltip>
-        </div>
-        <Tooltip content="Read the message aloud · Alt + S">
           <Button
-            variant="primary"
             size="sm"
-            onClick={handleSpeak}
-            disabled={!speechSupported || !voiceEnabled || !sentence.trim()}
-            icon={<Mic2 size={14} />}
+            onClick={onSpace}
+            icon={<Minus size={15} weight="regular" />}
           >
-            {!voiceEnabled ? 'Voice off' : speaking ? 'Speaking…' : 'Speak'}
-            <Kbd>Alt S</Kbd>
+            <span>Space</span>
+            <Kbd>Alt Space</Kbd>
           </Button>
-        </Tooltip>
+          <Button
+            size="sm"
+            onClick={onBackspace}
+            disabled={!sentence}
+            icon={<Backspace size={15} weight="regular" />}
+          >
+            <span>Backspace</span>
+            <Kbd disabled={!sentence}>Alt Backspace</Kbd>
+          </Button>
+          <Button
+            size="sm"
+            onClick={onClear}
+            disabled={!sentence}
+            icon={<Trash size={15} weight="regular" />}
+          >
+            <span>Clear</span>
+            <Kbd disabled={!sentence}>Alt Shift Backspace</Kbd>
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => void handleCopy()}
+            disabled={!sentence}
+            icon={<Copy size={15} weight="regular" />}
+          >
+            <span>Copy</span>
+            <Kbd disabled={!sentence}>Alt C</Kbd>
+          </Button>
+        </div>
+
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={handleSpeak}
+          disabled={!speechSupported || !voiceEnabled || !sentence.trim()}
+          icon={
+            voiceEnabled ? (
+              <SpeakerHigh size={15} weight="regular" />
+            ) : (
+              <SpeakerSlash size={15} weight="regular" />
+            )
+          }
+        >
+          <span>{!voiceEnabled ? 'Voice off' : speaking ? 'Speaking' : 'Speak'}</span>
+          <Kbd>Alt S</Kbd>
+        </Button>
       </div>
 
       <ToastRegion>

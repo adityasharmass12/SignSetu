@@ -1,9 +1,18 @@
 import { motion, useReducedMotion } from 'framer-motion'
-import { Activity } from 'lucide-react'
+import { Clock } from '@phosphor-icons/react'
+import { useNavigate } from 'react-router'
+import { springSnappy } from '../../../design/motion'
 import type { Prediction } from '../../../lib/classifier'
 import type { WordClassifierMetadata } from '../../../lib/wordClassifier'
-import { springSnappy } from '../../../design/motion'
-import { Chip, Panel, ProgressBar, ProgressRing, Slider } from '../../../components/ui'
+import {
+  Button,
+  Chip,
+  EmptyState,
+  Panel,
+  ProgressBar,
+  ProgressRing,
+  Slider,
+} from '../../../components/ui'
 
 interface WordPredictionPanelProps {
   modelStatus: 'loading' | 'ready' | 'error'
@@ -42,150 +51,180 @@ export function WordPredictionPanel({
   showDebug,
   inferenceMs,
 }: WordPredictionPanelProps) {
+  const navigate = useNavigate()
   const reducedMotion = useReducedMotion()
+
+  if (modelStatus === 'loading') {
+    return (
+      <Panel surface="paper" className="flex h-full flex-col justify-center p-6">
+        <EmptyState
+          surface="raised"
+          loading
+          icon={<Clock size={22} weight="regular" />}
+          title="Checking Words model"
+          description="Looking for the word sequence classifier under /model_seq/."
+        />
+      </Panel>
+    )
+  }
+
+  if (modelStatus === 'error') {
+    return (
+      <Panel surface="paper" className="flex h-full flex-col justify-center p-6">
+        <EmptyState
+          surface="raised"
+          icon={<Clock size={22} weight="regular" />}
+          title="Words mode is coming soon"
+          description="Words mode is coming soon. The model has not been trained yet."
+          action={
+            <Button variant="secondary" onClick={() => navigate('/collect')}>
+              Record word takes
+            </Button>
+          }
+        />
+        {showDebug && modelError && (
+          <p className="mt-4 border-t border-[var(--line)] pt-3 font-mono text-[11px] text-[var(--muted)]">
+            {modelError}
+          </p>
+        )}
+      </Panel>
+    )
+  }
+
   const gatePassed = framesWithHand >= minHandFrames
   const activeTop = gatePassed ? top3[0] : undefined
   const isIdle = activeTop?.label === idleLabel
-  const displayWord = !gatePassed ? '--' : activeTop?.label ?? '--'
-  const displayConf = !gatePassed ? 0 : activeTop?.confidence ?? 0
+  const displayWord = !gatePassed ? '--' : (activeTop?.label ?? '--')
+  const displayConf = !gatePassed ? 0 : (activeTop?.confidence ?? 0)
   const progress = streak / requiredHits
 
   let statusNote = `Need hands in ${minHandFrames} of ${seqLength} frames`
-  if (modelStatus === 'loading') {
-    statusNote = 'Loading word sequence model…'
-  } else if (modelStatus === 'error') {
-    statusNote = modelError || 'Word model unavailable'
-  } else if (gatePassed) {
+  if (gatePassed) {
     if (inCooldown) {
-      statusNote = 'Brief cooldown before this word can repeat'
+      statusNote = 'Cooldown active before next word'
     } else if (isIdle) {
-      statusNote = 'Idle motion is ignored'
+      statusNote = 'Idle motion ignored'
     } else if (streak > 0 && activeTop) {
-      statusNote = `Confirming “${activeTop.label}” · ${streak}/${requiredHits}`
+      statusNote = `Confirming "${activeTop.label}" (${streak}/${requiredHits})`
     } else if (activeTop) {
-      statusNote = 'Waiting for a confident word'
+      statusNote = 'Waiting for steady sign'
     }
   }
 
   return (
-    <Panel className="flex h-full flex-col gap-6 p-5 sm:p-6">
-      <div className="flex items-start justify-between gap-3">
+    <Panel surface="paper" className="flex h-full flex-col gap-5 p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-4">
         <div>
-          <h2 className="font-display text-lg font-semibold tracking-tight text-white">Word recognition</h2>
-          <p className="mt-1 text-xs leading-relaxed text-neutral-400">{statusNote}</p>
+          <h2 className="font-display text-lg font-semibold text-[var(--ink)]">
+            Detected word
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--ink-2)]">{statusNote}</p>
         </div>
-        <Chip
-          tone={modelStatus === 'ready' ? 'ok' : modelStatus === 'error' ? 'err' : 'neutral'}
-          className="shrink-0"
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${modelStatus === 'ready' ? 'bg-[var(--ok)]' : modelStatus === 'error' ? 'bg-[var(--err)]' : 'bg-[var(--muted)]'}`} />
-          {modelStatus === 'ready' && metadata
-            ? `${metadata.numClasses} words`
-            : modelStatus === 'error'
-              ? 'Model error'
-              : 'Loading'}
+        <Chip tone="ok" className="shrink-0">
+          {metadata ? `${metadata.numClasses} words` : 'Ready'}
         </Chip>
       </div>
 
-      <div className="flex items-center gap-4">
-        <motion.div
-          key={displayWord}
-          initial={reducedMotion ? false : { opacity: 0.5, scale: 0.88, y: 4 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={springSnappy}
-          aria-live="polite"
-          className={`font-display flex min-h-24 min-w-28 max-w-[48%] items-center justify-center rounded-[1.4rem] border px-4 text-center text-xl font-semibold tracking-tight ${
-            gatePassed && activeTop && !isIdle && displayConf >= threshold
-              ? 'border-violet-300/25 bg-gradient-to-br from-violet-400/20 to-cyan-300/[0.07] text-white shadow-[0_0_40px_rgb(139_92_246/13%)]'
-              : 'border-white/[0.08] bg-black/20 text-neutral-400'
-          }`}
-        >
-          {displayWord}
-        </motion.div>
-        <div className="min-w-0 flex-1 space-y-3">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-neutral-400">Confidence</span>
-            <span className="font-mono text-neutral-100">{(displayConf * 100).toFixed(1)}%</span>
-          </div>
-          <div className="relative">
-            <ProgressBar
-              value={displayConf * 100}
-              tone={displayConf >= threshold && !isIdle ? 'accent' : 'muted'}
-            />
-            <span className="absolute -top-1.5 h-5 w-px bg-white/70" style={{ left: `${threshold * 100}%` }} title={`Threshold: ${Math.round(threshold * 100)}%`} />
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-neutral-500">
-            <Activity size={13} className="text-violet-300" />
-            {gatePassed ? `${framesWithHand}/${seqLength} frames contain hands` : `Filling sequence · ${bufferFill}/${seqLength}`}
-          </div>
+      <div className="flex items-center justify-between gap-4 border-b border-[var(--line)] pb-5">
+        <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
+          <motion.span
+            key={displayWord}
+            initial={reducedMotion ? false : { opacity: 0.4, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={springSnappy}
+            className={`block truncate font-serif text-5xl italic ${
+              gatePassed && activeTop && !isIdle && displayConf >= threshold
+                ? 'text-[var(--accent)]'
+                : 'text-[var(--ink)]'
+            }`}
+          >
+            {displayWord}
+          </motion.span>
         </div>
+
+        <ProgressRing
+          value={progress}
+          size={64}
+          stroke={4}
+          tone="accent"
+          label="Word confirmation progress"
+        >
+          {Math.round(progress * 100)}%
+        </ProgressRing>
       </div>
 
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-neutral-400">Top words</h3>
-          <span className="text-[10px] text-neutral-600">Live ranking</span>
+      <div className="space-y-2">
+        <div className="flex items-baseline justify-between text-xs">
+          <span className="font-medium text-[var(--ink-2)]">Confidence</span>
+          <span className="font-mono text-sm font-medium tabular-nums text-[var(--ink)]">
+            {(displayConf * 100).toFixed(1)}%
+          </span>
         </div>
-        {gatePassed && top3.length ? (
-          <div className="space-y-3" aria-live="polite">
+        <ProgressBar
+          value={displayConf * 100}
+          tone={displayConf >= threshold && !isIdle ? 'accent' : 'muted'}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="font-mono text-xs uppercase tracking-wider text-[var(--muted)]">
+          Top words
+        </h3>
+        {gatePassed && top3.length > 0 ? (
+          <ol className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
             {top3.map((item, index) => (
-              <motion.div
-                key={item.label}
-                layout={!reducedMotion}
-                initial={reducedMotion ? false : { opacity: 0, x: 8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ ...springSnappy, delay: reducedMotion ? 0 : index * 0.035 }}
-                className="space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className={index === 0 && item.label !== idleLabel ? 'font-medium text-neutral-100' : 'text-neutral-400'}>
-                    <span className="mr-2 font-mono text-neutral-600">0{index + 1}</span>{item.label}
+              <li key={item.label} className="space-y-1.5 py-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span
+                    className={
+                      index === 0 && item.label !== idleLabel
+                        ? 'font-semibold text-[var(--ink)]'
+                        : 'text-[var(--ink-2)]'
+                    }
+                  >
+                    <span className="mr-2 font-mono text-[var(--muted)]">
+                      0{index + 1}
+                    </span>
+                    {item.label}
                   </span>
-                  <span className="font-mono text-neutral-300">{(item.confidence * 100).toFixed(1)}%</span>
+                  <span className="font-mono tabular-nums text-[var(--ink)]">
+                    {(item.confidence * 100).toFixed(1)}%
+                  </span>
                 </div>
                 <ProgressBar
                   value={item.confidence * 100}
-                  className="h-1.5"
                   tone={index === 0 && item.label !== idleLabel ? 'accent' : 'muted'}
                 />
-              </motion.div>
+              </li>
             ))}
-          </div>
+          </ol>
         ) : (
-          <p className="rounded-xl border border-dashed border-white/[0.08] px-3 py-4 text-xs text-neutral-500">
-            {modelStatus === 'error'
-              ? 'Train the sequence model to enable live word predictions.'
-              : 'Hold your hands in view while the sequence buffer fills.'}
+          <p className="border-y border-[var(--line)] py-4 text-xs text-[var(--muted)]">
+            Buffer fill: {bufferFill}/{seqLength} ({framesWithHand} with hands).
           </p>
         )}
       </div>
 
-      <div className="mt-auto flex items-center gap-4 border-t border-white/[0.07] pt-5">
-        <ProgressRing value={progress} size={62} stroke={4} label="Word confirmation progress">
-          <span className="font-mono text-[10px] text-neutral-200">{Math.round(progress * 100)}%</span>
-        </ProgressRing>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-neutral-200">Confirm word</p>
-          <p className="mt-1 text-[11px] text-neutral-500">A confident prediction needs {requiredHits} consistent checks.</p>
-        </div>
-        <div className="w-[38%] min-w-28">
-          <Slider
-            label="Word threshold"
-            min={0.5}
-            max={0.95}
-            step={0.05}
-            value={threshold}
-            onChange={onThresholdChange}
-          />
-        </div>
+      <div className="mt-auto border-t border-[var(--line)] pt-4">
+        <Slider
+          label="Word threshold"
+          min={0.5}
+          max={0.95}
+          step={0.05}
+          value={threshold}
+          onChange={onThresholdChange}
+        />
       </div>
 
       {showDebug && (
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/[0.07] bg-black/20 p-3 font-mono text-[10px] text-neutral-400">
-          <span>Buffer fill</span><span className="text-right text-neutral-200">{bufferFill} / {seqLength} ({framesWithHand} hand)</span>
-          <span>Sequence input</span><span className="text-right text-neutral-200">1 × {metadata?.seqLength ?? seqLength} × {metadata?.frameDim ?? 135}</span>
-          <span>Inference</span><span className="text-right text-neutral-200">{inferenceMs.toFixed(2)} ms</span>
-        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[var(--line)] pt-3 font-mono text-[11px] tabular-nums text-[var(--ink-2)]">
+          <dt className="text-[var(--muted)]">Sequence shape</dt>
+          <dd className="text-right">
+            1 x {metadata?.seqLength ?? seqLength} x {metadata?.frameDim ?? 135}
+          </dd>
+          <dt className="text-[var(--muted)]">Inference</dt>
+          <dd className="text-right">{inferenceMs.toFixed(2)} ms</dd>
+        </dl>
       )}
     </Panel>
   )

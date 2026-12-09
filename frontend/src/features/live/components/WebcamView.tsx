@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision'
-import { AlertTriangle, Camera, RefreshCw } from 'lucide-react'
+import {
+  ArrowsClockwise,
+  Camera,
+  CameraSlash,
+  Check,
+  WarningCircle,
+} from '@phosphor-icons/react'
+import { COLOR_TOKENS } from '../../../design/tokens'
 import { getCameraErrorMessage } from '../../../lib/cameraError'
 import { getHandLandmarker, resetHandLandmarker } from '../../../lib/handLandmarker'
 import { normalizeLandmarks } from '../../../lib/normalize'
-import { Button, Chip, EmptyState } from '../../../components/ui'
+import { Button, EmptyState, Logo } from '../../../components/ui'
 
 interface WebcamViewProps {
   onFeatures?: (features: Float32Array, handsDetected: number) => void
@@ -13,19 +20,24 @@ interface WebcamViewProps {
   mirrorView?: boolean
   showLandmarks?: boolean
   committing?: boolean
+  modelStatus?: 'loading' | 'ready' | 'error'
+  isFirstLoad?: boolean
 }
 
 type CameraStatus = 'loading' | 'ready' | 'error'
 type StartupFailureKind = 'camera' | 'model'
+type ErrorCategory =
+  | 'permission-denied'
+  | 'no-camera'
+  | 'camera-in-use'
+  | 'camera'
+  | 'tracker'
 
 class StartupError extends Error {
   readonly kind: StartupFailureKind
   readonly originalError: unknown
 
-  constructor(
-    kind: StartupFailureKind,
-    originalError: unknown
-  ) {
+  constructor(kind: StartupFailureKind, originalError: unknown) {
     super(
       originalError instanceof Error
         ? originalError.message
@@ -37,6 +49,38 @@ class StartupError extends Error {
   }
 }
 
+function classifyErrorCategory(
+  kind: StartupFailureKind,
+  originalError: unknown
+): ErrorCategory {
+  if (kind === 'model') return 'tracker'
+  if (originalError instanceof DOMException) {
+    if (
+      originalError.name === 'NotAllowedError' ||
+      originalError.name === 'PermissionDeniedError'
+    ) {
+      return 'permission-denied'
+    }
+    if (
+      originalError.name === 'NotFoundError' ||
+      originalError.name === 'DevicesNotFoundError'
+    ) {
+      return 'no-camera'
+    }
+    if (
+      originalError.name === 'NotReadableError' ||
+      originalError.name === 'TrackStartError'
+    ) {
+      return 'camera-in-use'
+    }
+  }
+  return 'camera'
+}
+
+/**
+ * Draws detected hand landmarks directly on the overlay canvas outside React state.
+ * Hand 1 uses the brand accent tone; Hand 2 uses the warm paper tone.
+ */
 function drawHandOverlay(
   ctx: CanvasRenderingContext2D,
   hands: NormalizedLandmark[][],
@@ -45,14 +89,12 @@ function drawHandOverlay(
 ) {
   ctx.clearRect(0, 0, width, height)
 
-  const palettes = [
-    { bone: 'rgba(167, 139, 250, 0.9)', joint: '#c4b5fd' },
-    { bone: 'rgba(103, 232, 249, 0.88)', joint: '#67e8f9' },
-  ]
+  const tones = [COLOR_TOKENS.accent, COLOR_TOKENS.paper]
 
   for (const [handIndex, landmarks] of hands.entries()) {
-    const palette = palettes[handIndex % palettes.length]
-    ctx.strokeStyle = palette.bone
+    const tone = tones[handIndex % tones.length]
+    ctx.strokeStyle = tone
+    ctx.fillStyle = tone
     ctx.lineWidth = 1.5
     ctx.beginPath()
 
@@ -67,15 +109,9 @@ function drawHandOverlay(
 
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i]
-      const x = lm.x * width
-      const y = lm.y * height
       ctx.beginPath()
-      ctx.arc(x, y, i === 0 ? 4 : 2.5, 0, Math.PI * 2)
-      ctx.fillStyle = palette.joint
+      ctx.arc(lm.x * width, lm.y * height, i === 0 ? 3.5 : 2.25, 0, Math.PI * 2)
       ctx.fill()
-      ctx.strokeStyle = '#f5f3ff'
-      ctx.lineWidth = 1
-      ctx.stroke()
     }
   }
 }
@@ -87,6 +123,8 @@ export function WebcamView({
   mirrorView = true,
   showLandmarks = true,
   committing = false,
+  modelStatus = 'ready',
+  isFirstLoad = false,
 }: WebcamViewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -115,7 +153,7 @@ export function WebcamView({
 
   const [status, setStatus] = useState<CameraStatus>('loading')
   const [errorMessage, setErrorMessage] = useState<string>('')
-  const [errorKind, setErrorKind] = useState<StartupFailureKind>('camera')
+  const [errorCategory, setErrorCategory] = useState<ErrorCategory>('camera')
   const [loadingCamera, setLoadingCamera] = useState<boolean>(true)
   const [loadingLandmarker, setLoadingLandmarker] = useState<boolean>(true)
   const [fps, setFps] = useState<number>(0)
@@ -148,7 +186,7 @@ export function WebcamView({
       setFps(0)
 
       if (!navigator.mediaDevices?.getUserMedia) {
-        setErrorKind('camera')
+        setErrorCategory('no-camera')
         setStatus('error')
         setErrorMessage('Camera API is not supported in this browser or context.')
         return
@@ -165,27 +203,29 @@ export function WebcamView({
               throw new StartupError('model', err)
             }
           ),
-          navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: 'user',
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
-            audio: false,
-          }).then(
-            (loadedStream) => {
-              if (!active) {
-                loadedStream.getTracks().forEach((track) => track.stop())
-              } else {
-                stream = loadedStream
-                setLoadingCamera(false)
+          navigator.mediaDevices
+            .getUserMedia({
+              video: {
+                facingMode: 'user',
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              },
+              audio: false,
+            })
+            .then(
+              (loadedStream) => {
+                if (!active) {
+                  loadedStream.getTracks().forEach((track) => track.stop())
+                } else {
+                  stream = loadedStream
+                  setLoadingCamera(false)
+                }
+                return loadedStream
+              },
+              (err: unknown) => {
+                throw new StartupError('camera', err)
               }
-              return loadedStream
-            },
-            (err: unknown) => {
-              throw new StartupError('camera', err)
-            }
-          ),
+            ),
         ])
 
         if (!active) {
@@ -244,7 +284,7 @@ export function WebcamView({
                 } catch (resetError) {
                   console.error('Failed to reset the hand tracker:', resetError)
                 }
-                setErrorKind('model')
+                setErrorCategory('tracker')
                 setErrorMessage(
                   `Hand tracking stopped unexpectedly: ${
                     err instanceof Error ? err.message : String(err)
@@ -253,6 +293,7 @@ export function WebcamView({
                 setStatus('error')
                 return
               }
+
               const ctx = canvas.getContext('2d')
               if (ctx) {
                 if (showLandmarksRef.current && landmarks.length > 0) {
@@ -302,7 +343,11 @@ export function WebcamView({
         }
         const startupError =
           err instanceof StartupError ? err : new StartupError('camera', err)
-        setErrorKind(startupError.kind)
+        const category = classifyErrorCategory(
+          startupError.kind,
+          startupError.originalError
+        )
+        setErrorCategory(category)
         setStatus('error')
         setErrorMessage(
           startupError.kind === 'model'
@@ -323,32 +368,38 @@ export function WebcamView({
     }
   }, [retryCount])
 
-  const loadingMessage =
-    loadingCamera && loadingLandmarker
-      ? 'Requesting camera permission and loading hand tracker...'
-      : loadingCamera
-        ? 'Waiting for camera permission...'
-        : loadingLandmarker
-          ? 'Loading hand tracker...'
-          : 'Starting camera preview...'
-  const frameState =
-    status !== 'ready'
-      ? 'border-white/10'
-      : committing
-        ? 'border-cyan-300/60 shadow-[0_0_48px_rgb(103_232_249/14%)]'
-        : handsDetected > 0
-          ? 'border-violet-300/50 shadow-[0_0_44px_rgb(167_139_250/12%)]'
-          : 'border-white/10'
+  const stagedLabel = loadingCamera
+    ? 'Waiting for camera'
+    : loadingLandmarker
+      ? 'Loading hand tracker'
+      : modelStatus === 'loading'
+        ? 'Loading classifier'
+        : 'Starting camera preview'
+
+  const errorDetails: Record<
+    ErrorCategory,
+    { title: string; icon: typeof Camera }
+  > = {
+    'permission-denied': { title: 'Camera permission denied', icon: CameraSlash },
+    'no-camera': { title: 'No camera found', icon: CameraSlash },
+    'camera-in-use': { title: 'Camera is in use elsewhere', icon: Camera },
+    camera: { title: 'Camera unavailable', icon: Camera },
+    tracker: { title: 'Hand tracker unavailable', icon: WarningCircle },
+  }
+
+  const ErrorIcon = errorDetails[errorCategory].icon
 
   return (
-    <div className="w-full space-y-3">
-      <div className={`relative aspect-video w-full overflow-hidden rounded-[var(--radius-xl)] border bg-[#08090d] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-300 ${frameState}`}>
+    <div className="w-full border border-[var(--line)] bg-[var(--stage)]">
+      <div className="relative aspect-video w-full overflow-hidden bg-[var(--stage)]">
         <video
           ref={videoRef}
           playsInline
           muted
-          aria-label="Mirrored live camera feed"
-          className={`h-full w-full object-cover transition-opacity duration-500 ${status === 'ready' ? 'opacity-100' : 'opacity-30'}`}
+          aria-label="Live camera preview"
+          className={`h-full w-full object-cover transition-opacity duration-200 ${
+            status === 'ready' ? 'opacity-100' : 'opacity-20'
+          }`}
           style={{ transform: mirrorView ? 'scaleX(-1)' : 'none' }}
         />
         <canvas
@@ -357,71 +408,103 @@ export function WebcamView({
           style={{ transform: mirrorView ? 'scaleX(-1)' : 'none' }}
         />
 
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/20" />
-        <div className="absolute left-3 top-3 flex flex-wrap gap-2 sm:left-4 sm:top-4">
-          <Chip tone={handsDetected ? 'accent' : 'neutral'} className="px-3 py-1.5 text-xs">
-            Hands detected: {handsDetected}
-          </Chip>
-          <Chip className="px-3 py-1.5 font-mono text-xs">
-            {fps} FPS
-          </Chip>
-        </div>
-
         {status === 'ready' && handsDetected === 0 && (
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            <span className="absolute left-3 top-3 h-6 w-6 rounded-tl-md border-l border-t border-white/30 sm:left-5 sm:top-5 sm:h-8 sm:w-8" />
-            <span className="absolute right-3 top-3 h-6 w-6 rounded-tr-md border-r border-t border-white/30 sm:right-5 sm:top-5 sm:h-8 sm:w-8" />
-            <span className="absolute bottom-3 left-3 h-6 w-6 rounded-bl-md border-b border-l border-white/30 sm:bottom-5 sm:left-5 sm:h-8 sm:w-8" />
-            <span className="absolute bottom-3 right-3 h-6 w-6 rounded-br-md border-b border-r border-white/30 sm:bottom-5 sm:right-5 sm:h-8 sm:w-8" />
-            <div className="absolute inset-x-0 top-0 h-px animate-[scan_3.4s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-violet-200/50 to-transparent" />
-            <div className="absolute inset-x-0 bottom-5 flex justify-center">
-              <Chip className="px-3 py-1.5 text-xs">
-                Center your hand in the frame
-              </Chip>
-            </div>
-          </div>
-        )}
-
-        {status === 'ready' && (
-          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 sm:bottom-4 sm:left-4 sm:right-4">
-            <Chip tone="ok">
-              Camera live
-            </Chip>
-            <span className="text-[11px] text-white/70">{mirrorView ? 'Selfie view · mirrored' : 'Camera view · unmirrored'}</span>
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+            <span className="bg-[#121110]/85 px-3 py-1.5 font-sans text-xs text-[var(--paper)]">
+              Show one or both hands
+            </span>
           </div>
         )}
 
         {status === 'loading' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-neutral-950/55 p-6 text-center backdrop-blur-sm">
-            <span className="grid h-14 w-14 place-items-center rounded-2xl border border-violet-300/20 bg-violet-300/10 text-violet-200">
-              <Camera size={24} strokeWidth={1.6} />
-            </span>
-            <div className="space-y-2">
-              <div className="mx-auto h-5 w-5 animate-spin rounded-full border-2 border-violet-300 border-r-transparent" />
-              <p className="text-sm font-medium text-neutral-100">{loadingMessage}</p>
-              <p className="text-xs text-neutral-400">Your video stays on this device.</p>
+          <div className="absolute inset-0 flex items-center justify-center bg-[var(--paper)] p-6">
+            <div className="w-full max-w-sm space-y-5 text-center">
+              {isFirstLoad && (
+                <div className="flex justify-center">
+                  <Logo variant="mark" size="lg" alt="SignSetu" clearSpace />
+                </div>
+              )}
+              <div className="space-y-1">
+                <p className="font-display text-lg font-semibold text-[var(--ink)]">
+                  {stagedLabel}
+                </p>
+                <p className="text-xs text-[var(--muted)]">
+                  {isFirstLoad
+                    ? 'First load downloads about 15 MB (around 17 seconds). Later visits load from browser cache.'
+                    : 'Your video stays on this device.'}
+                </p>
+              </div>
+              <ol className="space-y-2 border-t border-[var(--line)] pt-4 text-left font-mono text-xs">
+                {[
+                  { label: 'Waiting for camera', done: !loadingCamera },
+                  { label: 'Loading hand tracker', done: !loadingLandmarker },
+                  { label: 'Loading classifier', done: modelStatus === 'ready' },
+                ].map((step) => (
+                  <li
+                    key={step.label}
+                    className={`flex items-center justify-between ${
+                      step.done ? 'text-[var(--ink)]' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    <span>{step.label}</span>
+                    {step.done ? (
+                      <Check size={14} weight="regular" className="text-[var(--ok)]" aria-hidden="true" />
+                    ) : (
+                      <span>...</span>
+                    )}
+                  </li>
+                ))}
+              </ol>
             </div>
           </div>
         )}
 
         {status === 'error' && (
-          <div className="absolute inset-0 grid place-items-center bg-neutral-950/90 p-5 text-center">
+          <div className="absolute inset-0 grid place-items-center bg-[var(--stage)] p-6">
             <EmptyState
-              icon={<AlertTriangle size={24} />}
-              title={errorKind === 'model' ? 'Hand tracker unavailable' : 'Camera unavailable'}
+              surface="stage"
+              icon={<ErrorIcon size={22} weight="regular" />}
+              title={errorDetails[errorCategory].title}
               description={errorMessage}
-              action={<Button variant="primary" icon={<RefreshCw size={15} />} onClick={handleRetry}>Retry</Button>}
+              action={
+                <Button
+                  variant="primary"
+                  icon={<ArrowsClockwise size={15} weight="regular" />}
+                  onClick={handleRetry}
+                >
+                  Retry
+                </Button>
+              }
             />
           </div>
         )}
       </div>
-      <div className="flex items-center justify-between px-1 text-[11px] text-neutral-500">
-        <span>
-          {status === 'loading' && loadingMessage}
-          {status === 'ready' && `Tracking active · ${mirrorView ? 'mirrored' : 'unmirrored'}`}
-          {status === 'error' && (errorKind === 'model' ? 'Hand tracker unavailable' : 'Camera unavailable')}
-        </span>
-        <span className="hidden sm:inline">Live processing · no upload</span>
+
+      {/* Solid ink bottom strip (no blur) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ink-2)] bg-[var(--stage)] px-4 py-2.5 font-mono text-xs tabular-nums text-[var(--paper)]">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full ${
+                status !== 'ready'
+                  ? 'bg-[var(--muted)]'
+                  : committing
+                    ? 'bg-[var(--accent)]'
+                    : handsDetected > 0
+                      ? 'bg-[var(--ok)]'
+                      : 'bg-[var(--muted)]'
+              }`}
+            />
+            <span>Hands: {handsDetected}</span>
+          </span>
+          <span>{fps} FPS</span>
+        </div>
+        <div className="text-[11px] text-[var(--line)]">
+          {status === 'loading' && stagedLabel}
+          {status === 'ready' && (mirrorView ? 'Selfie mirrored' : 'Camera view')}
+          {status === 'error' && errorDetails[errorCategory].title}
+        </div>
       </div>
     </div>
   )

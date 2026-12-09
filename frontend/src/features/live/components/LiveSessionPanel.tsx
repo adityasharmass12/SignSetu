@@ -9,6 +9,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { COLOR_TOKENS } from '../../../design/tokens'
+import { Button, Chip, Panel } from '../../../components/ui'
 
 export interface ConfidencePoint {
   timeMs: number
@@ -50,101 +52,106 @@ export function LiveSessionPanel({
     for (const item of history) {
       map.set(item.label, (map.get(item.label) ?? 0) + 1)
     }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    return Array.from(map.entries()).sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
+    )
   }, [history])
 
   const thresholdPct = Math.round(threshold * 100)
 
   return (
-    <section className="glass-surface relative space-y-5 overflow-hidden rounded-[var(--radius-lg)] p-5 before:pointer-events-none before:absolute before:inset-x-5 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <Panel surface="paper" className="space-y-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
         <div>
-          <h2 className="font-display text-sm font-semibold text-neutral-100">
-            Live Session Monitor
+          <h2 className="font-display text-base font-semibold text-[var(--ink)]">
+            Session activity
           </h2>
-          <p className="mt-1 text-xs text-neutral-400">
-            Rolling 10-second top confidence trace and in-session committed letters
+          <p className="mt-0.5 text-xs text-[var(--ink-2)]">
+            Rolling 10-second confidence trace and signs committed in this browser tab.
           </p>
         </div>
 
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="secondary"
           onClick={onClearSession}
           disabled={!history.length && !confidenceSeries.length}
-          className="rounded-lg border border-white/10 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Clear session
-        </button>
+          Clear history
+        </Button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="rounded-xl border border-white/[0.07] bg-black/20 px-4 py-3">
-          <p className="text-xs text-neutral-400">Committed letters</p>
-          <p className="text-xl font-semibold font-mono text-neutral-100 mt-1">
+      {/* Ruled metrics strip */}
+      <dl className="grid grid-cols-1 gap-4 border-b border-[var(--line)] pb-5 sm:grid-cols-3">
+        <div>
+          <dt className="text-xs text-[var(--muted)]">Committed signs</dt>
+          <dd className="font-mono mt-1 text-2xl font-semibold tabular-nums text-[var(--ink)]">
             {history.length}
-          </p>
+          </dd>
         </div>
-        <div className="rounded-xl border border-white/[0.07] bg-black/20 px-4 py-3">
-          <p className="text-xs text-neutral-400">Avg committed confidence</p>
-          <p className="text-xl font-semibold font-mono text-violet-300 mt-1">
+        <div>
+          <dt className="text-xs text-[var(--muted)]">Average committed confidence</dt>
+          <dd className="font-mono mt-1 text-2xl font-semibold tabular-nums text-[var(--accent)]">
             {history.length ? `${(avgCommittedConf * 100).toFixed(1)}%` : '--'}
-          </p>
+          </dd>
         </div>
-        <div className="rounded-xl border border-white/[0.07] bg-black/20 px-4 py-3">
-          <p className="text-xs text-neutral-400">Avg inference time</p>
-          <p className="text-xl font-semibold font-mono text-neutral-100 mt-1">
+        <div>
+          <dt className="text-xs text-[var(--muted)]">Average inference latency</dt>
+          <dd className="font-mono mt-1 text-2xl font-semibold tabular-nums text-[var(--ink)]">
             {avgInferenceMs > 0 ? `${avgInferenceMs.toFixed(1)} ms` : '--'}
-          </p>
+          </dd>
         </div>
-      </div>
+      </dl>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="flex flex-col rounded-xl border border-white/[0.07] bg-black/20 p-4 lg:col-span-7">
-          <div className="flex items-center justify-between text-xs text-neutral-400 mb-3">
-            <span>Top Confidence (last 10s)</span>
-            <span className="font-mono text-violet-300">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-3 lg:col-span-7">
+          <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+            <span>Confidence over last 10 seconds</span>
+            <span className="font-mono tabular-nums text-[var(--ink)]">
               Threshold: {thresholdPct}%
             </span>
           </div>
 
-          <div className="h-52 w-full">
+          <div className="h-52 w-full border border-[var(--line)] bg-[var(--paper-2)] p-2">
             {confidenceSeries.length > 1 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={confidenceSeries}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#262626" />
+                  <CartesianGrid stroke={COLOR_TOKENS.line} strokeDasharray="3 3" />
                   <XAxis
                     dataKey="timeLabel"
-                    tick={{ fill: '#737373', fontSize: 10 }}
+                    tick={{ fill: COLOR_TOKENS.muted, fontSize: 10 }}
                     minTickGap={24}
                   />
                   <YAxis
                     domain={[0, 100]}
-                    tick={{ fill: '#737373', fontSize: 10 }}
-                    width={32}
+                    tick={{ fill: COLOR_TOKENS.muted, fontSize: 10 }}
+                    width={34}
                     unit="%"
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#171717',
-                      borderColor: '#404040',
-                      borderRadius: '0.5rem',
+                      backgroundColor: COLOR_TOKENS.paper,
+                      borderColor: COLOR_TOKENS.line,
+                      borderRadius: '6px',
+                      color: COLOR_TOKENS.ink,
                       fontSize: '12px',
                     }}
                     formatter={(val, _name, item) => {
                       const pct = typeof val === 'number' ? val.toFixed(1) : val
-                      const lbl = (item?.payload as ConfidencePoint | undefined)?.label
+                      const lbl = (item?.payload as ConfidencePoint | undefined)
+                        ?.label
                       return [`${pct}% (${lbl ?? ''})`, 'Confidence']
                     }}
                   />
                   <ReferenceLine
                     y={thresholdPct}
-                    stroke="#a78bfa"
+                    stroke={COLOR_TOKENS.muted}
                     strokeDasharray="4 4"
                   />
                   <Line
                     type="monotone"
                     dataKey="confidencePct"
-                    stroke="#8b5cf6"
+                    stroke={COLOR_TOKENS.accent}
                     strokeWidth={2}
                     dot={false}
                     isAnimationActive={false}
@@ -152,62 +159,57 @@ export function LiveSessionPanel({
                 </LineChart>
               </ResponsiveContainer>
             ) : (
-              <div className="h-full flex items-center justify-center text-xs text-neutral-500">
-                Show a hand in front of the webcam to stream confidence values...
+              <div className="flex h-full items-center justify-center text-xs text-[var(--muted)]">
+                Show a hand in front of the camera to plot live confidence.
               </div>
             )}
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-black/20 p-4 lg:col-span-5">
-          <div className="flex items-center justify-between text-xs text-neutral-400">
-            <span>Session History (newest first)</span>
-            <span className="font-mono text-neutral-500">
-              {letterCounts.length} unique
-            </span>
+        <div className="flex flex-col gap-3 lg:col-span-5">
+          <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+            <span>Committed log</span>
+            <span className="font-mono tabular-nums">{letterCounts.length} unique</span>
           </div>
 
           {letterCounts.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pb-2 border-b border-neutral-800/80">
+            <div className="flex flex-wrap gap-1.5 border-b border-[var(--line)] pb-3">
               {letterCounts.map(([lbl, count]) => (
-                <span
-                  key={lbl}
-                  className="px-2 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-xs font-mono text-violet-200"
-                >
+                <Chip key={lbl} className="font-mono">
                   {lbl}: {count}
-                </span>
+                </Chip>
               ))}
             </div>
           )}
 
-          <div className="flex-1 max-h-44 overflow-y-auto space-y-1.5 pr-1">
+          <div className="max-h-44 flex-1 divide-y divide-[var(--line)] overflow-y-auto border-y border-[var(--line)]">
             {history.length > 0 ? (
               history.map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between rounded-lg bg-neutral-900/90 border border-neutral-800/80 px-3 py-1.5 text-xs"
+                  className="flex items-center justify-between py-2 text-xs"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-mono font-semibold text-violet-300 text-sm w-4">
+                  <div className="flex items-center gap-3">
+                    <span className="w-6 font-mono text-sm font-semibold text-[var(--accent)]">
                       {entry.label}
                     </span>
-                    <span className="text-neutral-500 font-mono">
+                    <span className="font-mono text-[var(--muted)]">
                       {entry.timeLabel}
                     </span>
                   </div>
-                  <span className="font-mono text-neutral-200">
+                  <span className="font-mono tabular-nums text-[var(--ink)]">
                     {(entry.confidence * 100).toFixed(1)}%
                   </span>
                 </div>
               ))
             ) : (
-              <p className="text-xs text-neutral-500 py-8 text-center">
-                No letters committed in this session yet.
+              <p className="py-8 text-center text-xs text-[var(--muted)]">
+                No signs committed in this session yet.
               </p>
             )}
           </div>
         </div>
       </div>
-    </section>
+    </Panel>
   )
 }
