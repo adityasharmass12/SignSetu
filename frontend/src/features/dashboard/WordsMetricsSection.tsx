@@ -11,7 +11,7 @@ import {
   YAxis,
 } from 'recharts'
 import { BarChart3 } from 'lucide-react'
-import { Badge, EmptyState, GlassCard } from '../../components/ui'
+import { Chip, EmptyState, Panel } from '../../components/ui'
 import type { SequenceMetricsData } from '../../lib/statsApi'
 import { ConfusionMatrixGrid } from './ConfusionMatrixGrid'
 
@@ -51,9 +51,9 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
             {metrics.input_shape[0]} x {metrics.input_shape[1]}
           </p>
         </div>
-        <Badge tone={metrics.has_held_out_test ? 'success' : 'warning'}>
+        <Chip tone={metrics.has_held_out_test ? 'ok' : 'accent'}>
           {metrics.has_held_out_test ? 'Held-out test' : 'Validation only'}
-        </Badge>
+        </Chip>
       </div>
 
       {(metrics.is_optimistic || !metrics.has_held_out_test) && (
@@ -66,7 +66,7 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <GlassCard className="p-4 space-y-1">
+        <Panel className="p-4 space-y-1">
           <p className="text-xs text-neutral-400">
             {metrics.has_held_out_test ? 'Held-out Accuracy' : 'Validation Accuracy (Optimistic)'}
           </p>
@@ -78,9 +78,9 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
               ? `Sessions: ${metrics.test_sessions.join(', ')}`
               : metrics.evaluation_status}
           </p>
-        </GlassCard>
+        </Panel>
 
-        <GlassCard className="p-4 space-y-1">
+        <Panel className="p-4 space-y-1">
           <p className="text-xs text-neutral-400">Model Comparison</p>
           <p className="text-sm font-mono text-neutral-200 mt-1">
             1D-CNN:{' '}
@@ -94,9 +94,9 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
               ? `${(metrics.models.gru.accuracy * 100).toFixed(1)}%`
               : '--'}
           </p>
-        </GlassCard>
+        </Panel>
 
-        <GlassCard className="p-4 space-y-1">
+        <Panel className="p-4 space-y-1">
           <p className="text-xs text-neutral-400">Takes (Train / Test)</p>
           <p className="text-2xl font-bold font-mono text-neutral-100">
             {metrics.train_takes} / {metrics.test_takes}
@@ -106,9 +106,9 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
               ? `${metrics.train_takes_augmented} augmented training takes`
               : `${metrics.classes.length} word classes`}
           </p>
-        </GlassCard>
+        </Panel>
 
-        <GlassCard className="p-4 space-y-1">
+        <Panel className="p-4 space-y-1">
           <p className="text-xs text-neutral-400">Confidence (Correct / Wrong)</p>
           <p className="text-lg font-bold font-mono text-neutral-100 mt-1">
             {metrics.mean_confidence_correct !== undefined
@@ -119,10 +119,10 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
               ? `${(metrics.mean_confidence_wrong * 100).toFixed(1)}%`
               : '--'}
           </p>
-        </GlassCard>
+        </Panel>
       </div>
 
-      <GlassCard className="space-y-4 p-5">
+      <Panel className="space-y-4 p-5">
         <div>
           <h3 className="text-sm font-medium text-neutral-200">
             Per-Word F1 Score
@@ -164,9 +164,9 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
             description="Per-word F1 scores will appear when sequence evaluation metrics include class-level results."
           />
         )}
-      </GlassCard>
+      </Panel>
 
-      <GlassCard className="space-y-4 p-5">
+      <Panel className="space-y-4 p-5">
         <div>
           <h3 className="text-sm font-medium text-neutral-200">
             Words Confusion Matrix
@@ -176,10 +176,10 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
           classes={metrics.classes}
           matrix={metrics.confusion_matrix ?? []}
         />
-      </GlassCard>
+      </Panel>
 
       {metrics.top_confused_pairs && metrics.top_confused_pairs.length > 0 && (
-        <GlassCard className="space-y-3 p-5">
+        <Panel className="space-y-3 p-5">
           <h3 className="text-sm font-medium text-neutral-200">
             Top Confused Word Pairs
           </h3>
@@ -203,7 +203,7 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
             </tbody>
           </table>
           </div>
-        </GlassCard>
+        </Panel>
       )}
     </section>
   )

@@ -3,8 +3,8 @@ import { Activity, CircleHelp, ShieldCheck } from 'lucide-react'
 import type { ClassifierMetadata, Prediction } from '../../../lib/classifier'
 import { isNoneLetter, requiresStrictTwoHands } from '../../../lib/lettersConfig'
 import type { StablePrediction } from '../../../lib/smoothing'
-import { springSoft } from '../../../design/motion'
-import { Badge, GlassCard, ProgressBar, ProgressRing, Slider } from '../../../components/ui'
+import { springSnappy } from '../../../design/motion'
+import { Chip, Panel, ProgressBar, ProgressRing, Slider } from '../../../components/ui'
 
 interface PredictionPanelProps {
   modelStatus: 'loading' | 'ready' | 'error'
@@ -77,7 +77,7 @@ export function PredictionPanel({
   }
 
   return (
-    <GlassCard className="flex h-full flex-col gap-6 p-5 sm:p-6">
+    <Panel className="flex h-full flex-col gap-6 p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -86,17 +86,17 @@ export function PredictionPanel({
           </div>
           <p className="mt-1 text-xs leading-relaxed text-neutral-400">{statusNote}</p>
         </div>
-        <Badge
-          tone={modelStatus === 'ready' ? 'success' : modelStatus === 'error' ? 'error' : 'neutral'}
+        <Chip
+          tone={modelStatus === 'ready' ? 'ok' : modelStatus === 'error' ? 'err' : 'neutral'}
           className="shrink-0"
         >
-          <span className={`h-1.5 w-1.5 rounded-full ${modelStatus === 'ready' ? 'bg-emerald-300' : modelStatus === 'error' ? 'bg-rose-300' : 'bg-neutral-500'}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${modelStatus === 'ready' ? 'bg-[var(--ok)]' : modelStatus === 'error' ? 'bg-[var(--err)]' : 'bg-[var(--muted)]'}`} />
           {modelStatus === 'ready' && metadata
             ? `${metadata.numClasses} classes`
             : modelStatus === 'error'
               ? 'Model error'
               : 'Loading'}
-        </Badge>
+        </Chip>
       </div>
 
       <div className="flex items-center gap-4 sm:gap-5">
@@ -104,7 +104,7 @@ export function PredictionPanel({
           key={displayLetter}
           initial={reducedMotion ? false : { opacity: 0.5, scale: 0.84, y: 4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={springSoft}
+          transition={springSnappy}
           aria-live="polite"
           aria-atomic="true"
           className={`font-display grid h-24 w-24 shrink-0 place-items-center rounded-[1.4rem] border text-center transition-colors sm:h-28 sm:w-28 ${
@@ -123,7 +123,7 @@ export function PredictionPanel({
             <span className="font-mono text-sm text-neutral-100">{(displayConfidence * 100).toFixed(1)}%</span>
           </div>
           <div className="relative">
-            <ProgressBar value={displayConfidence * 100} color={displayConfidence >= threshold ? 'from-violet-400 to-cyan-300' : 'from-neutral-500 to-neutral-400'} />
+            <ProgressBar value={displayConfidence * 100} tone={displayConfidence >= threshold ? 'accent' : 'muted'} />
             <span
               className="absolute -top-1.5 h-5 w-px bg-white/70"
               style={{ left: `${threshold * 100}%` }}
@@ -157,7 +157,7 @@ export function PredictionPanel({
                 layout={!reducedMotion}
                 initial={reducedMotion ? false : { opacity: 0, x: 8 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ ...springSoft, delay: reducedMotion ? 0 : index * 0.035 }}
+                transition={{ ...springSnappy, delay: reducedMotion ? 0 : index * 0.035 }}
                 className="space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-3 text-xs">
@@ -170,7 +170,7 @@ export function PredictionPanel({
                 <ProgressBar
                   value={item.confidence * 100}
                   className="h-1.5"
-                  color={index === 0 ? 'from-violet-400 to-cyan-300' : 'from-white/30 to-white/10'}
+                  tone={index === 0 ? 'accent' : 'muted'}
                 />
               </motion.div>
             ))}
@@ -212,6 +212,6 @@ export function PredictionPanel({
           <span>Smoothing window</span><span className="text-right text-neutral-200">{smootherCount} / 12</span>
         </div>
       )}
-    </GlassCard>
+    </Panel>
   )
 }

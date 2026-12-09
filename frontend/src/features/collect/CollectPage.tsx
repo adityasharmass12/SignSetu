@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { AlertCircle, Camera, Check, Download, Pause, Play, Search, Trash2 } from 'lucide-react'
 import { WordCollectTab } from './WordCollectTab'
-import { Badge, Button, GlassCard, ProgressBar, ProgressRing, Tabs } from '../../components/ui'
+import { Button, Chip, Panel, ProgressBar, ProgressRing, Tabs } from '../../components/ui'
 import {
   apiCollectSamplesBulk,
   apiDeleteLastSamples,
@@ -112,7 +112,7 @@ export function CollectPage() {
     <div className="space-y-7">
       <header className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
         <div>
-          <Badge tone="accent">Data studio</Badge>
+          <Chip tone="accent">Data studio</Chip>
           <h1 className="font-display mt-3 text-3xl font-semibold tracking-[-0.045em] text-white sm:text-4xl">Collect examples.</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-400">
             Build labeled sessions for training and evaluation. Camera frames remain on this device.
@@ -537,15 +537,15 @@ function LetterCollectTab() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-          <Badge tone={nHands > 0 ? 'success' : 'neutral'}>Hands: {nHands}</Badge>
-          <Badge>Accepted: {acceptedLabel}</Badge>
-          <Badge tone="accent">Ideal: {idealHands === 'any' ? 'any' : `${idealHands} hand${idealHands === 2 ? 's' : ''}`}</Badge>
-          <Badge tone={skippedCount > 0 ? 'warning' : 'neutral'}>Skipped: {skippedCount}</Badge>
-          <Badge>Total: {sessionSamples.length}</Badge>
+          <Chip tone={nHands > 0 ? 'ok' : 'neutral'}>Hands: {nHands}</Chip>
+          <Chip>Accepted: {acceptedLabel}</Chip>
+          <Chip tone="accent">Ideal: {idealHands === 'any' ? 'any' : `${idealHands} hand${idealHands === 2 ? 's' : ''}`}</Chip>
+          <Chip tone={skippedCount > 0 ? 'accent' : 'neutral'}>Skipped: {skippedCount}</Chip>
+          <Chip>Total: {sessionSamples.length}</Chip>
         </div>
       </div>
 
-      <GlassCard className="p-4 sm:p-5">
+      <Panel className="p-4 sm:p-5">
         <div className="grid gap-4 xl:grid-cols-[minmax(12rem,1fr)_minmax(11rem,0.8fr)_auto_auto] xl:items-end">
           <div className="flex flex-col gap-1.5">
           <label htmlFor="session-input" className="text-[11px] text-neutral-400">
@@ -611,7 +611,7 @@ function LetterCollectTab() {
           </Button>
         </div>
         </div>
-      </GlassCard>
+      </Panel>
 
       {handCountMismatch && (
         <div
@@ -694,7 +694,7 @@ function LetterCollectTab() {
           </div>
         </div>
 
-        <GlassCard className="lg:col-span-6 space-y-4 p-4 sm:p-5">
+        <Panel className="lg:col-span-6 space-y-4 p-4 sm:p-5">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
               <h3 className="text-sm font-medium text-neutral-100">Step 2 · Choose a label</h3>
@@ -750,7 +750,7 @@ function LetterCollectTab() {
               No letter labels match “{labelSearch}”.
             </p>
           )}
-        </GlassCard>
+        </Panel>
       </div>
     </div>
   )

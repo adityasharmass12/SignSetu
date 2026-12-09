@@ -15,9 +15,8 @@ import {
 } from 'recharts'
 import { useNavigate } from 'react-router'
 import { ConfusionMatrixGrid } from './ConfusionMatrixGrid'
-import { Badge, Button, EmptyState, GlassCard, Modal, Skeleton } from '../../components/ui'
+import { Button, Chip, EmptyState, Modal, Panel } from '../../components/ui'
 import { WordsMetricsSection } from './WordsMetricsSection'
-import { listItem, staggerChildren } from '../../design/motion'
 import {
   loadFigures,
   loadSequenceMetrics,
@@ -40,14 +39,14 @@ type LoadState =
 function DashboardSkeleton() {
   return (
     <div className="space-y-6" aria-label="Loading evaluation dashboard" role="status">
-      <Skeleton className="h-24 rounded-2xl" />
+      <div className="h-24 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
         {Array.from({ length: 6 }).map((_, idx) => (
-          <Skeleton key={idx} className="h-28 rounded-2xl" />
+          <div key={idx} className="h-28 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
         ))}
       </div>
-      <Skeleton className="h-80 rounded-2xl" />
-      <Skeleton className="h-80 rounded-2xl" />
+      <div className="h-80 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
+      <div className="h-80 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
     </div>
   )
 }
@@ -154,25 +153,25 @@ export function DashboardPage() {
 
   if (state.kind === 'missing') {
     return (
-      <GlassCard className="p-3 sm:p-8">
+      <Panel className="p-3 sm:p-8">
         <EmptyState
           icon={<Database size={22} />}
           title="Evaluation metrics not found"
           description="Run the ML training script and copy metrics.json to frontend/public/reports/metrics.json to inspect model performance here."
         />
-      </GlassCard>
+      </Panel>
     )
   }
 
   if (state.kind === 'error') {
     return (
-      <GlassCard className="border-rose-300/20 p-3 sm:p-8">
+      <Panel className="p-3 sm:p-8">
         <EmptyState
           icon={<AlertCircle size={22} />}
           title="Metrics could not be loaded"
           description={state.message}
         />
-      </GlassCard>
+      </Panel>
     )
   }
 
@@ -263,7 +262,7 @@ export function DashboardPage() {
     >
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <Badge tone="accent">Evaluation studio</Badge>
+          <Chip tone="accent">Evaluation studio</Chip>
           <h1 className="font-display mt-3 text-3xl font-semibold tracking-[-0.045em] text-white sm:text-4xl">
             Model quality
           </h1>
@@ -271,7 +270,7 @@ export function DashboardPage() {
             Model performance, class-level errors, and dataset coverage.
           </p>
         </div>
-        <Badge>Source: {source === 'api' ? 'Backend API' : 'Static report files'}</Badge>
+        <Chip>Source: {source === 'api' ? 'Backend API' : 'Static report files'}</Chip>
       </header>
 
       {isSameSessionDemo && (
@@ -332,14 +331,11 @@ export function DashboardPage() {
       )}
 
       {/* 1. Summary Cards */}
-      <motion.section
-        variants={staggerChildren}
-        initial={reducedMotion ? 'visible' : 'hidden'}
-        animate="visible"
+      <section
         aria-label="Overall model metrics"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6"
       >
-        <motion.div variants={listItem} className="glass-surface rounded-2xl p-4 space-y-1">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
           <p className="text-xs text-neutral-400">Overall accuracy</p>
           <p className="font-display text-2xl font-semibold tracking-tight text-violet-200">
             {accuracyValue !== undefined
@@ -361,9 +357,9 @@ export function DashboardPage() {
                 : `MLP: ${skAcc !== undefined ? `${(skAcc * 100).toFixed(1)}%` : '--'}`}
             </p>
           )}
-        </motion.div>
+        </div>
 
-        <motion.div variants={listItem} className="glass-surface rounded-2xl p-4 space-y-1">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
           <p className="text-xs text-neutral-400">Macro F1</p>
           <p className="font-display text-2xl font-semibold tracking-tight text-cyan-200">
             {hasEvaluationMetrics && macroF1Values.length > 0
@@ -373,9 +369,9 @@ export function DashboardPage() {
           <p className="text-[11px] text-neutral-500">
             {hasEvaluationMetrics ? 'Mean across reported classes' : 'Not provided by live stats API'}
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div variants={listItem} className="glass-surface rounded-2xl p-4 space-y-1">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
           <p className="text-xs text-neutral-400">Number of Classes</p>
           <p className="font-display text-2xl font-semibold text-neutral-100">
             <AnimatedMetric value={data.classes?.length ?? Object.keys(data.per_class).length} />
@@ -383,9 +379,9 @@ export function DashboardPage() {
           <p className="text-[11px] text-neutral-500">
             Loaded from report and label map
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div variants={listItem} className="glass-surface rounded-2xl p-4 space-y-1">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
           <p className="text-xs text-neutral-400">
             {source === 'api' ? 'Committed Letters' : 'Training Samples'}
           </p>
@@ -399,9 +395,9 @@ export function DashboardPage() {
               ? `${data.train_samples_augmented} after augmentation`
               : `Test split: ${data.test_samples}`}
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div variants={listItem} className="glass-surface rounded-2xl p-4 space-y-1">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
           <p className="text-xs text-neutral-400">Own-Webcam Samples</p>
           <p className="font-display text-2xl font-semibold text-neutral-100">
             {source === 'api' ? '--' : <AnimatedMetric value={ownSampleCount} />}
@@ -413,9 +409,9 @@ export function DashboardPage() {
               ? 'None recorded yet'
               : 'Included from own_samples.csv'}
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div variants={listItem} className="glass-surface rounded-2xl p-4 space-y-1">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)] p-4 space-y-1">
           <p className="text-xs text-neutral-400">Model Input Size</p>
           <p className="font-display text-2xl font-semibold text-neutral-100">
             {data.input_size !== undefined ? <AnimatedMetric value={data.input_size} /> : '--'}
@@ -423,11 +419,11 @@ export function DashboardPage() {
           <p className="text-[11px] text-neutral-500">
             Normalized landmark features
           </p>
-        </motion.div>
-      </motion.section>
+        </div>
+      </section>
 
       {/* 2. Per-class F1 bar chart */}
-      <GlassCard className="space-y-4 p-5">
+      <Panel className="space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-medium text-neutral-200">
@@ -493,10 +489,10 @@ export function DashboardPage() {
             />
           )}
         </div>
-      </GlassCard>
+      </Panel>
 
       {/* 3. Confusion Matrix */}
-      <GlassCard className="space-y-4 p-5">
+      <Panel className="space-y-4 p-5">
         <div>
           <h2 className="text-sm font-medium text-neutral-200">
             Confusion Matrix
@@ -510,7 +506,7 @@ export function DashboardPage() {
           classes={data.classes ?? Object.keys(data.per_class).sort()}
           matrix={data.confusion_matrix ?? []}
         />
-      </GlassCard>
+      </Panel>
 
       {/* 4 & 7: Top Confused Pairs + Confidence Calibration */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -682,7 +678,7 @@ export function DashboardPage() {
       </div>
 
       {/* 5. Samples per class */}
-      <GlassCard className="space-y-4 p-5">
+      <Panel className="space-y-4 p-5">
         <div className="flex justify-between items-center">
           <div>
             <h2 className="text-sm font-medium text-neutral-200">
@@ -768,10 +764,10 @@ export function DashboardPage() {
             </tbody>
           </table>
         </div>
-      </GlassCard>
+      </Panel>
 
       {/* 6. Figures Gallery */}
-      <GlassCard className="space-y-4 p-5">
+      <Panel className="space-y-4 p-5">
         <div>
           <h2 className="text-sm font-medium text-neutral-200">
             EDA & Evaluation Figures
@@ -784,7 +780,7 @@ export function DashboardPage() {
         {figuresLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {Array.from({ length: 3 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-52 rounded-xl" />
+              <div key={idx} className="h-52 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--paper-2)]" />
             ))}
           </div>
         ) : figures.length > 0 ? (
@@ -823,7 +819,7 @@ export function DashboardPage() {
             description="Add evaluation figure files under frontend/public/reports/figures/ to browse them here."
           />
         )}
-      </GlassCard>
+      </Panel>
 
       {seqMetrics && <WordsMetricsSection metrics={seqMetrics} />}
 

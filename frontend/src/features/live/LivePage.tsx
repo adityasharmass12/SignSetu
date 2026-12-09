@@ -11,7 +11,7 @@ import { PredictionPanel } from './components/PredictionPanel'
 import { SentenceBar } from './components/SentenceBar'
 import { SettingsDrawer } from './components/SettingsDrawer'
 import { WebcamView } from './components/WebcamView'
-import { Badge, Tabs, Tooltip } from '../../components/ui'
+import { Chip, Tabs, Tooltip } from '../../components/ui'
 import { useSearchParams } from 'react-router'
 
 const WordPredictionPanel = lazy(() =>
@@ -535,8 +535,8 @@ export function LivePage() {
       <section className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
         <div className="max-w-2xl">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Badge tone="accent"><Sparkles size={12} /> Live interpreter</Badge>
-            <Badge><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />On-device recognition</Badge>
+            <Chip tone="accent"><Sparkles size={12} /> Live interpreter</Chip>
+            <Chip><span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" />On-device recognition</Chip>
           </div>
           <h1 className="font-display text-3xl font-semibold tracking-[-0.045em] text-white sm:text-4xl">
             Sign to <span className="bg-gradient-to-r from-violet-300 to-cyan-200 bg-clip-text text-transparent">sentence.</span>

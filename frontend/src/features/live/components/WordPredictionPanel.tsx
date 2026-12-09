@@ -2,8 +2,8 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Activity } from 'lucide-react'
 import type { Prediction } from '../../../lib/classifier'
 import type { WordClassifierMetadata } from '../../../lib/wordClassifier'
-import { springSoft } from '../../../design/motion'
-import { Badge, GlassCard, ProgressBar, ProgressRing, Slider } from '../../../components/ui'
+import { springSnappy } from '../../../design/motion'
+import { Chip, Panel, ProgressBar, ProgressRing, Slider } from '../../../components/ui'
 
 interface WordPredictionPanelProps {
   modelStatus: 'loading' | 'ready' | 'error'
@@ -68,23 +68,23 @@ export function WordPredictionPanel({
   }
 
   return (
-    <GlassCard className="flex h-full flex-col gap-6 p-5 sm:p-6">
+    <Panel className="flex h-full flex-col gap-6 p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-semibold tracking-tight text-white">Word recognition</h2>
           <p className="mt-1 text-xs leading-relaxed text-neutral-400">{statusNote}</p>
         </div>
-        <Badge
-          tone={modelStatus === 'ready' ? 'success' : modelStatus === 'error' ? 'error' : 'neutral'}
+        <Chip
+          tone={modelStatus === 'ready' ? 'ok' : modelStatus === 'error' ? 'err' : 'neutral'}
           className="shrink-0"
         >
-          <span className={`h-1.5 w-1.5 rounded-full ${modelStatus === 'ready' ? 'bg-emerald-300' : modelStatus === 'error' ? 'bg-rose-300' : 'bg-neutral-500'}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${modelStatus === 'ready' ? 'bg-[var(--ok)]' : modelStatus === 'error' ? 'bg-[var(--err)]' : 'bg-[var(--muted)]'}`} />
           {modelStatus === 'ready' && metadata
             ? `${metadata.numClasses} words`
             : modelStatus === 'error'
               ? 'Model error'
               : 'Loading'}
-        </Badge>
+        </Chip>
       </div>
 
       <div className="flex items-center gap-4">
@@ -92,7 +92,7 @@ export function WordPredictionPanel({
           key={displayWord}
           initial={reducedMotion ? false : { opacity: 0.5, scale: 0.88, y: 4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={springSoft}
+          transition={springSnappy}
           aria-live="polite"
           className={`font-display flex min-h-24 min-w-28 max-w-[48%] items-center justify-center rounded-[1.4rem] border px-4 text-center text-xl font-semibold tracking-tight ${
             gatePassed && activeTop && !isIdle && displayConf >= threshold
@@ -110,7 +110,7 @@ export function WordPredictionPanel({
           <div className="relative">
             <ProgressBar
               value={displayConf * 100}
-              color={displayConf >= threshold && !isIdle ? 'from-violet-400 to-cyan-300' : 'from-neutral-500 to-neutral-400'}
+              tone={displayConf >= threshold && !isIdle ? 'accent' : 'muted'}
             />
             <span className="absolute -top-1.5 h-5 w-px bg-white/70" style={{ left: `${threshold * 100}%` }} title={`Threshold: ${Math.round(threshold * 100)}%`} />
           </div>
@@ -134,7 +134,7 @@ export function WordPredictionPanel({
                 layout={!reducedMotion}
                 initial={reducedMotion ? false : { opacity: 0, x: 8 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ ...springSoft, delay: reducedMotion ? 0 : index * 0.035 }}
+                transition={{ ...springSnappy, delay: reducedMotion ? 0 : index * 0.035 }}
                 className="space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-3 text-xs">
@@ -146,7 +146,7 @@ export function WordPredictionPanel({
                 <ProgressBar
                   value={item.confidence * 100}
                   className="h-1.5"
-                  color={index === 0 && item.label !== idleLabel ? 'from-violet-400 to-cyan-300' : 'from-white/30 to-white/10'}
+                  tone={index === 0 && item.label !== idleLabel ? 'accent' : 'muted'}
                 />
               </motion.div>
             ))}
@@ -187,6 +187,6 @@ export function WordPredictionPanel({
           <span>Inference</span><span className="text-right text-neutral-200">{inferenceMs.toFixed(2)} ms</span>
         </div>
       )}
-    </GlassCard>
+    </Panel>
   )
 }

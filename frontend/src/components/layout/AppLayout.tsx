@@ -6,7 +6,7 @@ import {
   Hand,
   Settings2,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   BrowserRouter,
   NavLink,
@@ -22,6 +22,10 @@ import { useBackendStatus } from '../../lib/api'
 import { CollectPage } from '../../features/collect/CollectPage'
 import { DashboardPage } from '../../features/dashboard/DashboardPage'
 import { LivePage } from '../../features/live/LivePage'
+
+const DesignPage = import.meta.env.DEV
+  ? lazy(() => import('../../features/design/DesignPage').then((m) => ({ default: m.DesignPage })))
+  : null
 
 const navigation = [
   { to: '/', label: 'Live', icon: Activity, end: true },
@@ -77,6 +81,18 @@ function Shell() {
           </ErrorBoundary>
         }
       />
+      {import.meta.env.DEV && DesignPage && (
+        <Route
+          path="/design"
+          element={
+            <ErrorBoundary pageName="Design System">
+              <Suspense fallback={<div className="p-8 text-sm text-[var(--muted)]">Loading design system...</div>}>
+                <DesignPage />
+              </Suspense>
+            </ErrorBoundary>
+          }
+        />
+      )}
       <Route
         path="*"
         element={

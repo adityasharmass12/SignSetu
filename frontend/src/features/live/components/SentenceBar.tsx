@@ -8,8 +8,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { springSoft } from '../../../design/motion'
-import { Button, GlassCard, Kbd, Toast, ToastRegion, Tooltip } from '../../../components/ui'
+import { springSnappy } from '../../../design/motion'
+import { Button, Kbd, Panel, Toast, ToastRegion, Tooltip } from '../../../components/ui'
 
 interface SentenceBarProps {
   sentence: string
@@ -90,7 +90,7 @@ export function SentenceBar({
   }, [handleCopy, handleSpeak, onBackspace, onClear, onSpace])
 
   return (
-    <GlassCard className="space-y-4 p-4 sm:p-5">
+    <Panel className="space-y-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-display text-sm font-semibold text-neutral-100">Output text</h2>
@@ -114,7 +114,7 @@ export function SentenceBar({
                 aria-hidden="true"
                 initial={reducedMotion ? false : { opacity: 0, y: 7 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ ...springSoft, delay: reducedMotion ? 0 : Math.min(index * 0.012, 0.18) }}
+                transition={{ ...springSnappy, delay: reducedMotion ? 0 : Math.min(index * 0.012, 0.18) }}
                 className="inline-block"
               >
                 {character === ' ' ? '\u00a0' : character}
@@ -172,6 +172,6 @@ export function SentenceBar({
       <ToastRegion>
         {toast && <Toast key={toast} message={toast} onClose={() => setToast('')} />}
       </ToastRegion>
-    </GlassCard>
+    </Panel>
   )
 }

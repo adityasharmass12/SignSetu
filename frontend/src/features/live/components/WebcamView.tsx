@@ -4,7 +4,7 @@ import { AlertTriangle, Camera, RefreshCw } from 'lucide-react'
 import { getCameraErrorMessage } from '../../../lib/cameraError'
 import { getHandLandmarker, resetHandLandmarker } from '../../../lib/handLandmarker'
 import { normalizeLandmarks } from '../../../lib/normalize'
-import { Badge, Button, EmptyState } from '../../../components/ui'
+import { Button, Chip, EmptyState } from '../../../components/ui'
 
 interface WebcamViewProps {
   onFeatures?: (features: Float32Array, handsDetected: number) => void
@@ -359,13 +359,12 @@ export function WebcamView({
 
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/20" />
         <div className="absolute left-3 top-3 flex flex-wrap gap-2 sm:left-4 sm:top-4">
-          <Badge tone={handsDetected ? 'accent' : 'neutral'} className="border-white/10 bg-black/45 px-3 py-1.5 text-xs backdrop-blur-md">
-            <span className={`h-1.5 w-1.5 rounded-full ${handsDetected > 0 ? 'bg-violet-300 shadow-[0_0_8px_rgb(196_181_253/80%)]' : 'bg-neutral-500'}`} />
+          <Chip tone={handsDetected ? 'accent' : 'neutral'} className="px-3 py-1.5 text-xs">
             Hands detected: {handsDetected}
-          </Badge>
-          <Badge className="border-white/10 bg-black/45 px-3 py-1.5 font-mono text-xs text-neutral-200 backdrop-blur-md">
+          </Chip>
+          <Chip className="px-3 py-1.5 font-mono text-xs">
             {fps} FPS
-          </Badge>
+          </Chip>
         </div>
 
         {status === 'ready' && handsDetected === 0 && (
@@ -376,19 +375,18 @@ export function WebcamView({
             <span className="absolute bottom-3 right-3 h-6 w-6 rounded-br-md border-b border-r border-white/30 sm:bottom-5 sm:right-5 sm:h-8 sm:w-8" />
             <div className="absolute inset-x-0 top-0 h-px animate-[scan_3.4s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-violet-200/50 to-transparent" />
             <div className="absolute inset-x-0 bottom-5 flex justify-center">
-              <Badge className="border-white/10 bg-black/45 px-3 py-1.5 text-xs text-neutral-200 backdrop-blur-md">
+              <Chip className="px-3 py-1.5 text-xs">
                 Center your hand in the frame
-              </Badge>
+              </Chip>
             </div>
           </div>
         )}
 
         {status === 'ready' && (
           <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 sm:bottom-4 sm:left-4 sm:right-4">
-            <Badge tone="success" className="border-white/10 bg-black/45 backdrop-blur-md">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+            <Chip tone="ok">
               Camera live
-            </Badge>
+            </Chip>
             <span className="text-[11px] text-white/70">{mirrorView ? 'Selfie view · mirrored' : 'Camera view · unmirrored'}</span>
           </div>
         )}
