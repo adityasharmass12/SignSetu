@@ -5,13 +5,26 @@ export interface TooltipProps {
   content: string
   children: ReactNode
   disabled?: boolean
+  placement?: 'top' | 'bottom'
+  align?: 'center' | 'end'
 }
 
-export function Tooltip({ content, children, disabled = false }: TooltipProps) {
+export function Tooltip({
+  content,
+  children,
+  disabled = false,
+  placement = 'top',
+  align = 'center',
+}: TooltipProps) {
   const id = useId()
   if (disabled) {
     return <span className="inline-flex">{children}</span>
   }
+
+  const verticalClass =
+    placement === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2'
+  const alignClass =
+    align === 'end' ? 'right-0' : 'left-1/2 -translate-x-1/2'
 
   return (
     <span className="group relative inline-flex">
@@ -24,7 +37,7 @@ export function Tooltip({ content, children, disabled = false }: TooltipProps) {
         id={id}
         role="tooltip"
         style={{ boxShadow: OVERLAY_SHADOW }}
-        className="pointer-events-none absolute bottom-full left-1/2 z-[var(--z-popover)] mb-2 w-max max-w-60 -translate-x-1/2 rounded-[var(--radius-button)] bg-[var(--ink)] px-2.5 py-1.5 text-xs text-[var(--paper)] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+        className={`invisible pointer-events-none absolute z-[var(--z-popover)] w-max max-w-60 rounded-[var(--radius-button)] bg-[var(--ink)] px-2.5 py-1.5 text-xs text-[var(--paper)] opacity-0 transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 ${verticalClass} ${alignClass}`}
       >
         {content}
       </span>

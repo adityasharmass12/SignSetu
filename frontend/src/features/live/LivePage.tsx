@@ -561,6 +561,7 @@ export function LivePage() {
             ]}
           />
           <Tooltip
+            align="end"
             content={
               settings.showDebug
                 ? 'Hide diagnostic readout'

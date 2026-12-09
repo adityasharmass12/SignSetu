@@ -1,7 +1,6 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   Camera,
-  Check,
   Copy,
   Hand,
   SlidersHorizontal,
@@ -344,7 +343,7 @@ export function DesignPage() {
                     key={sampleLetters[demoLetterIndex]}
                     initial={reducedMotion ? false : { opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={springSnappy}
+                    transition={reducedMotion ? { duration: 0 } : springSnappy}
                     className="font-serif text-5xl italic text-[var(--accent)]"
                   >
                     {sampleLetters[demoLetterIndex]}
@@ -381,7 +380,7 @@ export function DesignPage() {
               <h3 className="font-mono text-xs uppercase tracking-wider text-[var(--muted)]">Tooltip, Toast & Modal Overlays</h3>
               <div className="flex flex-wrap gap-3">
                 <Tooltip content="Shortcut: Alt + C">
-                  <Button variant="secondary" icon={<Check size={16} weight="regular" />}>
+                  <Button variant="secondary" icon={<Copy size={16} weight="regular" />}>
                     Hover or focus me
                   </Button>
                 </Tooltip>

@@ -15,7 +15,7 @@ export const api = axios.create({
 /**
  * Generic quiet-fetch wrapper.
  * Returns the data on success, or null on any error (network, 4xx, 5xx, or disabled).
- * Never throws — caller must check for null.
+ * Never throws; caller must check for null.
  */
 async function quietFetch<T>(config: AxiosRequestConfig): Promise<T | null> {
   if (!BACKEND_ENABLED) return null;

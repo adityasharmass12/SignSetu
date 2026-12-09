@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Button } from './ui/Button'
 
 interface ErrorBoundaryProps {
   pageName: string
@@ -35,21 +36,21 @@ export class ErrorBoundary extends Component<
       return (
         <div
           role="alert"
-          className="rounded-2xl border border-red-500/40 bg-red-950/20 p-6 space-y-3"
+          className="space-y-3 rounded-[var(--radius-panel)] border border-[var(--err)] bg-[var(--paper-2)] p-6 text-[var(--ink)]"
         >
-          <h2 className="text-base font-semibold text-red-200">
+          <h2 className="font-display text-lg font-semibold text-[var(--ink)]">
             Something went wrong on {this.props.pageName}
           </h2>
-          <p className="text-sm font-mono text-red-300/90">
+          <p className="font-mono text-sm text-[var(--err)]">
             {this.state.message}
           </p>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => this.setState({ hasError: false, message: '' })}
-            className="px-4 py-1.5 rounded-lg text-xs font-medium bg-violet-600 hover:bg-violet-500 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 cursor-pointer"
           >
             Try again
-          </button>
+          </Button>
         </div>
       )
     }

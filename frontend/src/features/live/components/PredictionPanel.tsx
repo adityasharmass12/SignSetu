@@ -133,7 +133,7 @@ export function PredictionPanel({
             key={displayLetter}
             initial={reducedMotion ? false : { opacity: 0.4, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={springSnappy}
+            transition={reducedMotion ? { duration: 0 } : springSnappy}
           >
             {isNoSign ? (
               <span className="block font-sans text-2xl font-medium text-[var(--muted)]">

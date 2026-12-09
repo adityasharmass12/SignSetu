@@ -264,8 +264,8 @@ function Shell() {
             </nav>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            <Tooltip content={statusTooltip}>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Tooltip content={statusTooltip} placement="bottom" align="end">
               <span
                 tabIndex={0}
                 className="inline-flex items-center gap-2 rounded-[var(--radius-chip)] border border-[var(--line)] bg-[var(--paper-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--ink-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
@@ -284,7 +284,7 @@ function Shell() {
               </span>
             </Tooltip>
 
-            <Tooltip content="Recognition settings">
+            <Tooltip content="Recognition settings" placement="bottom" align="end">
               <IconButton
                 aria-label="Open recognition settings"
                 variant="secondary"

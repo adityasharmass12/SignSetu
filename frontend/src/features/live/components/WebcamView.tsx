@@ -4,7 +4,6 @@ import {
   ArrowsClockwise,
   Camera,
   CameraSlash,
-  Check,
   WarningCircle,
 } from '@phosphor-icons/react'
 import { COLOR_TOKENS } from '../../../design/tokens'
@@ -447,11 +446,9 @@ export function WebcamView({
                     }`}
                   >
                     <span>{step.label}</span>
-                    {step.done ? (
-                      <Check size={14} weight="regular" className="text-[var(--ok)]" aria-hidden="true" />
-                    ) : (
-                      <span>...</span>
-                    )}
+                    <span className={step.done ? 'text-[var(--ok)]' : 'text-[var(--muted)]'}>
+                      {step.done ? 'Ready' : '...'}
+                    </span>
                   </li>
                 ))}
               </ol>

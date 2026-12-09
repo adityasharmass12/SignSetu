@@ -131,7 +131,7 @@ export function WordPredictionPanel({
             key={displayWord}
             initial={reducedMotion ? false : { opacity: 0.4, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={springSnappy}
+            transition={reducedMotion ? { duration: 0 } : springSnappy}
             className={`block truncate font-serif text-5xl italic ${
               gatePassed && activeTop && !isIdle && displayConf >= threshold
                 ? 'text-[var(--accent)]'

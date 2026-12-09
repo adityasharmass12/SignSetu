@@ -158,9 +158,52 @@ backend\venv\Scripts\python.exe backend\manage.py runserver
 
 ## UI
 
-The frontend uses React, TypeScript, Tailwind CSS, Framer Motion, and Lucide icons. Shared design tokens (color, spacing, typography, radius, shadow, and motion-related CSS values) live in `frontend/src/index.css`; reusable visual primitives are exported from `frontend/src/components/ui/index.tsx`, with shared motion variants in `frontend/src/design/motion.ts`.
+The frontend uses React, TypeScript, Tailwind CSS, Framer Motion, Recharts, and `@phosphor-icons/react` (`regular` weight).
 
-The source is organized by responsibility: `frontend/src/components/ui/` contains reusable controls, `frontend/src/components/layout/` contains the app shell, `frontend/src/features/live/`, `collect/`, and `dashboard/` contain route-level screens and feature components, `frontend/src/components/` contains shared components, `frontend/src/lib/` contains API and runtime helpers, and `frontend/src/design/` contains shared design behavior. To add a reusable control, follow an existing primitive in `components/ui/index.tsx`, use the CSS tokens and focus styles, export it there, and compose it from the relevant feature.
+### Fonts and why
+- **Display & headings (`Bricolage Grotesque Variable`):** Compact proportions with strong editorial weight at medium and display sizes.
+- **Body & UI controls (`Onest Variable`):** Clear legibility at `14` to `16` px for labels, settings, and forms.
+- **Numbers, confidence, FPS, session IDs, keyboard hints (`Martian Mono Variable`):** Fixed-width tabular numerals so changing probabilities and counters never jitter horizontally.
+- **Large live letter & pull quotes (`Instrument Serif` regular + italic):** Editorial serif distinction for the `120` px predicted sign readout.
+- **Hindi text fallback (`Noto Sans Devanagari Variable`):** Local fallback support for Devanagari script.
+- All fonts are self-hosted via `@fontsource*` packages (no external font CDN) so the app works offline; [frontend/src/main.tsx](frontend/src/main.tsx) preloads the display and text weights.
+
+### Design tokens
+- Palette (`frontend/src/index.css` & `frontend/src/design/tokens.ts`): `--paper` (`#F3EEE4`), `--paper-2` (`#EAE3D5`), `--ink` (`#17140F`), `--ink-2` (`#3A352C`), `--muted` (`#6B6458`), `--line` (`#D6CDBB`), `--stage` (`#121110` for the camera stage only), `--accent` (`#B83312` vermilion, adjusted slightly from `#D9441E` so every text/background pair passes WCAG AA), `--ok` (`#2F6B3F`), and `--err` (`#B3261E`).
+- Type scale: 8 fixed steps (`12, 14, 16, 20, 28, 44, 72, 120` px) with `tabular-nums` on numeric displays.
+- Shape & elevation: restrained radii (`2px` chips/inputs, `6px` buttons, `10px` panels, square corners for the camera stage, tables, and confusion matrix); depth uses spacing and `1px` `--line` borders, with `--shadow-overlay` reserved strictly for tooltips, toasts, and modals and `backdrop-filter` used only on the sticky top bar.
+- Motion (`frontend/src/design/motion.ts`): two shared springs (`springSnappy`, `springGentle`), three durations (`0.14s`, `0.2s`, `0.32s`), and `useReducedMotion()` guards throughout.
+
+### Brand files (`frontend/public/brand/`)
+| File | Where it is used |
+|---|---|
+| `signsetu-logo.svg` | Sticky header (`>= 380` px width), page footer, `About` page header, `/design` light-surface preview |
+| `signsetu-mark.svg` | Sticky header on narrow mobile (`< 380` px), `404` page, `Live` cold-start loading view, `/design` preview |
+| `signsetu-logo-dark.svg` | Dark `--stage` brand showcase on `/design` |
+| `signsetu-mark-on-ink.svg` | SVG `<link rel="icon">` in `frontend/index.html` and dark `--stage` preview on `/design` |
+| `signsetu-icon-32.png` | 32 px PNG favicon fallback in `frontend/index.html` |
+| `signsetu-icon-180.png` | 180 px Apple touch icon in `frontend/index.html` |
+| `signsetu-logo.png` | `og:image` metadata in `frontend/index.html` |
+| `signsetu-icon-512.png`, `signsetu-mark.png`, `signsetu-logo-transparent.png`, `signsetu-logo-dark.png`, `signsetu-logo-dark-transparent.png` | Exported brand archive variants retained in `frontend/public/brand/` |
+
+### Folder structure (`frontend/src/`)
+- `design/`: design tokens (`tokens.ts`), springs and durations (`motion.ts`), and barrel export (`index.ts`).
+- `components/ui/`: one file per primitive (`Button`, `Chip`, `EmptyState`, `IconButton`, `Kbd`, `Logo`, `Modal`, `Panel` + `ClickablePanel`, `ProgressBar`, `ProgressRing`, `Slider`, `Tabs`, `Toast` + `ToastRegion`, `Toggle`, `Tooltip`) re-exported from `index.ts`.
+- `components/layout/` & `components/ErrorBoundary.tsx`: sticky/mobile shell (`AppLayout.tsx`) and route error boundary.
+- `features/`: `live/` (Live recognition + settings + session trace), `collect/` (Letters + Words sample collector), `dashboard/` (Evaluation metrics + horizontal F1 chart + confusion matrix), `about/` (`AboutPage`), `legal/` (`PrivacyPage`, `TermsPage`, `RefundPage`, `ContactPage`), and dev-only `design/` (`/design` component catalog).
+- `lib/` & `config/`: ONNX/MediaPipe runtime, normalization/sequence parity math, commit state machines, API client, and `letters.json` / `words.json`.
+
+### Adding a UI component
+1. Create a focused file under `frontend/src/components/ui/<Component>.tsx` using CSS token variables and shared timing from `frontend/src/design/motion.ts`.
+2. Support `focus-visible`, `active`, `disabled`, and `loading` states where applicable, with hover styles restricted strictly to clickable controls and `useReducedMotion()` respected.
+3. Export the component and its prop types from `frontend/src/components/ui/index.ts` and add an interactive preview on [frontend/src/features/design/DesignPage.tsx](frontend/src/features/design/DesignPage.tsx).
+
+### Things deliberately avoided
+- Gradients, pure white (`#fff`) card surfaces, purple/neon/pastel/rainbow accents, ambient glow orbs, and dot grids.
+- Shadows on cards, panels, buttons, or images; blur outside the sticky top navigation bar; `animate-pulse` shimmer placeholders.
+- `Inter`, `Geist`, `Roboto`, or default system fonts as the primary UI typeface.
+- Lucide icons, emojis, sparkles, animated arrows, checkmark bullets, em dashes (`U+2014`), and left-border accent stripes.
+- Bento grids, equal-card marketing rows, fake testimonials, pricing cards, fake terminals, and hover effects on non-interactive containers.
 
 ---
 
@@ -169,7 +212,7 @@ The source is organized by responsibility: `frontend/src/components/ui/` contain
 - Trained on a single recorded own-webcam session (`train_s1`: `3,424` samples across `27` classes) plus filtered external image landmarks (`10,380` rows); generalization to unseen signers, different lighting/backgrounds, and separate sessions is **not yet verified** with held-out `val_*` / `test_*` webcam recordings.
 - Accuracy drops noticeably under harsh backlighting, cluttered backgrounds, varied skin-tone contrast, extreme camera angles, or rapid motion blur.
 - Covers `26` static letters (`A`–`Z`) plus `NONE` (`No sign`) and a small configurable word list; numeric digits (`1`–`9`) are not in Letters mode yet.
-- Word recognition relies solely on hand shapes and wrist trajectories — facial expressions, mouthing, and body posture (important in natural ISL) are not modeled.
+- Word recognition relies solely on hand shapes and wrist trajectories; facial expressions, mouthing, and body posture (important in natural ISL) are not modeled.
 - Dynamic/motion-based letters such as `J` are not handled in Letters mode.
 - Two-hand occlusion (one hand blocking the other from the camera) causes missing landmarks and misclassifications.
 - SignSetu is an educational/assistive prototype and is **not** a substitute for a qualified human ISL interpreter.
