@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision'
-import { AlertCircle, Camera, Download, Play, Search, Trash2, Upload, X } from 'lucide-react'
+import {
+  Camera,
+  DownloadSimple,
+  MagnifyingGlass,
+  Play,
+  Trash,
+  UploadSimple,
+  WarningCircle,
+  X,
+} from '@phosphor-icons/react'
+import { COLOR_TOKENS } from '../../design/tokens'
 import { Button, Chip, Panel, ProgressRing } from '../../components/ui'
 import {
   apiCollectSequencesBulk,
@@ -83,9 +93,13 @@ function drawLiveOverlay(
   height: number
 ) {
   ctx.clearRect(0, 0, width, height)
-  for (const landmarks of hands) {
-    ctx.strokeStyle = 'rgba(167, 139, 250, 0.85)'
-    ctx.lineWidth = 2.5
+  const tones = [COLOR_TOKENS.accent, COLOR_TOKENS.paper]
+
+  for (const [handIdx, landmarks] of hands.entries()) {
+    const tone = tones[handIdx % tones.length]
+    ctx.strokeStyle = tone
+    ctx.fillStyle = tone
+    ctx.lineWidth = 1.5
     ctx.beginPath()
     for (const { start, end } of HandLandmarker.HAND_CONNECTIONS) {
       const a = landmarks[start]
@@ -99,8 +113,7 @@ function drawLiveOverlay(
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i]
       ctx.beginPath()
-      ctx.arc(lm.x * width, lm.y * height, i === 0 ? 5 : 3.5, 0, Math.PI * 2)
-      ctx.fillStyle = i === 0 ? '#c4b5fd' : '#7c3aed'
+      ctx.arc(lm.x * width, lm.y * height, i === 0 ? 3.5 : 2.25, 0, Math.PI * 2)
       ctx.fill()
     }
   }
@@ -112,11 +125,12 @@ function drawFrameReplay(
   width: number,
   height: number
 ) {
-  ctx.fillStyle = '#0a0a0a'
+  ctx.fillStyle = COLOR_TOKENS.stage
   ctx.fillRect(0, 0, width, height)
 
   const scalePx = Math.min(width, height) * 0.22
   const trajOffset = HAND_FEATURE_SIZE * 2 + 5
+  const tones = [COLOR_TOKENS.accent, COLOR_TOKENS.paper]
 
   for (let slot = 0; slot < 2; slot++) {
     const base = slot * HAND_FEATURE_SIZE
@@ -137,8 +151,10 @@ function drawFrameReplay(
       pts.push({ x, y })
     }
 
-    ctx.strokeStyle = slot === 0 ? 'rgba(167, 139, 250, 0.9)' : 'rgba(34, 211, 238, 0.9)'
-    ctx.lineWidth = 2.5
+    const tone = tones[slot]
+    ctx.strokeStyle = tone
+    ctx.fillStyle = tone
+    ctx.lineWidth = 1.5
     ctx.beginPath()
     for (const { start, end } of HandLandmarker.HAND_CONNECTIONS) {
       const a = pts[start]
@@ -151,8 +167,7 @@ function drawFrameReplay(
 
     for (let i = 0; i < pts.length; i++) {
       ctx.beginPath()
-      ctx.arc(pts[i].x, pts[i].y, i === 0 ? 5 : 3, 0, Math.PI * 2)
-      ctx.fillStyle = slot === 0 ? '#a78bfa' : '#22d3ee'
+      ctx.arc(pts[i].x, pts[i].y, i === 0 ? 3.5 : 2.25, 0, Math.PI * 2)
       ctx.fill()
     }
   }
@@ -192,6 +207,7 @@ export function WordCollectTab() {
   const replayCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const animFrameRef = useRef<number>(0)
   const takesRef = useRef<StoredWordTake[]>(takes)
+  const overlayClearRef = useRef<boolean>(true)
   const nextIdRef = useRef<number>(
     takes.reduce((max, t) => Math.max(max, t.id), 0) + 1
   )
@@ -235,7 +251,6 @@ export function WordCollectTab() {
     []
   )
 
-  // Camera + live MediaPipe detection loop
   useEffect(() => {
     let active = true
     let stream: MediaStream | null = null
@@ -283,6 +298,7 @@ export function WordCollectTab() {
             ) {
               canvas.width = video.videoWidth
               canvas.height = video.videoHeight
+              overlayClearRef.current = true
             }
 
             const now = performance.now()
@@ -291,7 +307,13 @@ export function WordCollectTab() {
               const results = landmarker.detectForVideo(video, now)
               const ctx = canvas.getContext('2d')
               if (ctx) {
-                drawLiveOverlay(ctx, results.landmarks, canvas.width, canvas.height)
+                if (results.landmarks.length > 0) {
+                  drawLiveOverlay(ctx, results.landmarks, canvas.width, canvas.height)
+                  overlayClearRef.current = false
+                } else if (!overlayClearRef.current) {
+                  ctx.clearRect(0, 0, canvas.width, canvas.height)
+                  overlayClearRef.current = true
+                }
               }
 
               const detected = Math.min(results.landmarks.length, 2)
@@ -356,7 +378,6 @@ export function WordCollectTab() {
     }
   }, [])
 
-  // 3-2-1 countdown timer
   useEffect(() => {
     if (phase !== 'countdown') return
     const timer = window.setTimeout(() => {
@@ -367,7 +388,7 @@ export function WordCollectTab() {
         setCapturedCount(0)
         phaseRef.current = 'capturing'
         setPhase('capturing')
-        setStatusMessage(`Capturing ${SEQUENCE_LENGTH} frames at ${SEQUENCE_FPS} fps...`)
+        setStatusMessage(`Capturing ${SEQUENCE_LENGTH} frames at ${SEQUENCE_FPS} fps`)
       } else {
         setCountdown((c) => c - 1)
       }
@@ -375,7 +396,6 @@ export function WordCollectTab() {
     return () => window.clearTimeout(timer)
   }, [phase, countdown])
 
-  // Skeleton replay loop during review
   useEffect(() => {
     if (phase !== 'review' || !pendingTake) return
     let idx = 0
@@ -420,7 +440,10 @@ export function WordCollectTab() {
   }, [sessionTakes])
 
   const visibleWords = useMemo(
-    () => WORD_LABELS.filter((word) => word.toLowerCase().includes(wordSearch.trim().toLowerCase())),
+    () =>
+      WORD_LABELS.filter((word) =>
+        word.toLowerCase().includes(wordSearch.trim().toLowerCase())
+      ),
     [wordSearch]
   )
 
@@ -624,274 +647,39 @@ export function WordCollectTab() {
   const selectedWordCount = perWordCounts[selectedWord] ?? 0
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-100">
-            Word sequence takes
-          </h2>
-          <p className="mt-1 text-xs text-neutral-400">
-            Captures {SEQUENCE_LENGTH} frames at {SEQUENCE_FPS} fps ({FRAME_FEATURE_SIZE} features/frame) with skeleton replay
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <Chip tone={nHands > 0 ? 'ok' : 'neutral'}>Hands: {nHands}</Chip>
-          <Chip>Total takes: {sessionTakes.length}</Chip>
-        </div>
-      </div>
-
-      <Panel className="p-4 sm:p-5">
-        <div className="grid gap-4 xl:grid-cols-[minmax(12rem,1fr)_minmax(11rem,0.8fr)_auto_auto] xl:items-end">
-          <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="word-session-input"
-            className="text-[11px] font-medium text-neutral-200"
-          >
-            Step 2 · Session ID
-          </label>
-          <input
-            id="word-session-input"
-            value={sessionName}
-            onChange={(e) => setSessionName(e.target.value)}
-            disabled={phase === 'countdown' || phase === 'capturing'}
-            placeholder="train_words_s1"
-            className="min-h-10 rounded-xl border border-white/10 bg-black/25 px-3 text-sm text-neutral-100 placeholder:text-neutral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80 disabled:opacity-50"
-          />
-          <span className="text-[11px] text-neutral-500">Use train_*, val_*, or test_* to identify the split.</span>
-        </div>
-
-        <div className="flex min-h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.035] px-3 py-2">
-          <span className="text-[11px] text-neutral-500">Selected word</span>
-          <span className="font-display text-lg font-semibold text-violet-200">{selectedWord}</span>
-          <span className="text-[11px] text-neutral-400">{selectedWord === IDLE_WORD_LABEL ? 'rest / non-sign' : 'dynamic sign'}</span>
-        </div>
-
-        <div className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.035] px-3 py-2">
-          <ProgressRing value={Math.min(1, selectedWordCount / TARGET_WORD_TAKES)} size={48} stroke={4} label={`Session take goal for ${selectedWord}`}>
-            <span className="font-mono text-[10px] text-neutral-200">{selectedWordCount}/{TARGET_WORD_TAKES}</span>
-          </ProgressRing>
+    <div className="space-y-6">
+      {/* Step 2: Word labels */}
+      <Panel surface="paper" className="space-y-4 p-5 sm:p-6">
+        <div className="flex flex-col justify-between gap-3 border-b border-[var(--line)] pb-4 sm:flex-row sm:items-center">
           <div>
-            <div className="text-[11px] font-medium text-neutral-200">Session goal</div>
-            <div className="mt-0.5 text-[10px] text-neutral-500">Display only · no auto-stop</div>
+            <h2 className="font-display text-lg font-semibold text-[var(--ink)]">
+              Step 2 · Choose a word label
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--ink-2)]">
+              Takes collected in session{' '}
+              <span className="font-mono text-[var(--ink)]">{activeSessionName}</span>.
+            </p>
           </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {phase === 'idle' && (
-            <Button
-              disabled={!cameraReady}
-              onClick={handleStartRecord}
-              variant="primary"
-              icon={<Play size={14} />}
-            >
-              Record take
-            </Button>
-          )}
-          {(phase === 'countdown' || phase === 'capturing') && (
-            <Button
-              onClick={handleCancelCapture}
-              variant="danger"
-              icon={<X size={14} />}
-            >
-              Cancel
-            </Button>
-          )}
-
-          <Button
-            onClick={() => void handleDeleteLastTakes(1)}
-            disabled={sessionTakes.length === 0 || phase !== 'idle'}
-            icon={<Trash2 size={14} />}
-            size="sm"
-          >
-            Delete one
-          </Button>
-
-          <Button
-            onClick={() => void handleDeleteLastTakes(10)}
-            disabled={sessionTakes.length === 0 || phase !== 'idle'}
-            icon={<Trash2 size={14} />}
-            size="sm"
-          >
-            Delete 10
-          </Button>
-
-          <Button
-            onClick={() => void handleDownloadCSV()}
-            icon={<Download size={14} />}
-            size="sm"
-          >
-            Download CSV
-          </Button>
-
-          <Button
-            onClick={() => void handleSendToBackend()}
-            disabled={unsentTakes.length === 0 || uploadProgress !== null}
-            variant="primary"
-            icon={<Upload size={14} />}
-            size="sm"
-          >
-            {uploadProgress || `Send to backend (${unsentTakes.length})`}
-          </Button>
-        </div>
-        </div>
-      </Panel>
-
-      {lastError && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-300/20 bg-rose-500/[0.08] px-4 py-3 text-sm text-rose-100">
-          <AlertCircle size={16} aria-hidden="true" />
-          {lastError}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-6 space-y-3">
-          {phase === 'review' && pendingTake ? (
-            <div className="glass-surface rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-violet-200">
-                  Replay Take: &quot;{pendingTake.word}&quot;
-                </span>
-                <span className="font-mono text-neutral-400">
-                  Frame {replayFrameIdx} / {SEQUENCE_LENGTH} | Hands:{' '}
-                  {pendingTake.framesWithHand}/{SEQUENCE_LENGTH}
-                </span>
-              </div>
-
-              <canvas
-                ref={replayCanvasRef}
-                width={640}
-                height={360}
-                className="w-full aspect-video rounded-xl border border-neutral-800 bg-neutral-950"
-                style={{ transform: 'scaleX(-1)' }}
-              />
-
-              {lowHandCoverage && (
-                <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                  Warning: Only {pendingTake.framesWithHand}/{SEQUENCE_LENGTH} frames (
-                  {Math.round((pendingTake.framesWithHand / SEQUENCE_LENGTH) * 100)}%)
-                  detected a hand (&lt; 70%). Consider discarding and re-recording.
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={handleDiscardTake}
-                  className="px-4 py-1.5 rounded-lg text-xs font-medium bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 cursor-pointer"
-                >
-                  Discard
-                </button>
-                <button
-                  type="button"
-                  onClick={handleKeepTake}
-                  className="px-4 py-1.5 rounded-lg text-xs font-medium bg-violet-600 hover:bg-violet-500 text-white cursor-pointer"
-                >
-                  Keep
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">
-              <video
-                ref={videoRef}
-                className="h-full w-full object-cover"
-                style={{ transform: 'scaleX(-1)' }}
-                muted
-                playsInline
-              />
-              <canvas
-                ref={canvasRef}
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                style={{ transform: 'scaleX(-1)' }}
-              />
-
-              {!cameraReady && !lastError && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-neutral-950/80 text-xs text-neutral-300">
-                  <Camera size={22} className="text-violet-200" aria-hidden="true" />
-                  <span>Initializing camera and hand landmarker…</span>
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-violet-300 border-r-transparent" />
-                </div>
-              )}
-
-              {phase === 'countdown' && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-neutral-950/65 backdrop-blur-xs gap-2">
-                  <span className="text-xs uppercase tracking-widest text-violet-300">
-                    Recording &quot;{selectedWord}&quot; in
-                  </span>
-                  <span className="text-6xl font-bold font-mono text-white">
-                    {countdown}
-                  </span>
-                </div>
-              )}
-
-              {phase === 'capturing' && (
-                <div className="absolute top-3 left-3 right-3 flex items-center justify-between rounded-lg bg-neutral-950/80 border border-red-500/50 px-3 py-1.5 text-xs">
-                  <span className="font-medium text-red-300">
-                    REC &quot;{selectedWord}&quot;
-                  </span>
-                  <span className="font-mono text-neutral-100">
-                    {capturedCount} / {SEQUENCE_LENGTH} frames
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Keep hidden video alive while reviewing so camera doesn't restart */}
-          {phase === 'review' && (
-            <video
-              ref={videoRef}
-              className="hidden"
-              muted
-              playsInline
+          <label className="relative block sm:w-60">
+            <MagnifyingGlass
+              size={15}
+              weight="regular"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+              aria-hidden="true"
             />
-          )}
-          {phase === 'review' && <canvas ref={canvasRef} className="hidden" />}
-
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="glass-surface rounded-xl p-3">
-              <div className="text-[11px] text-neutral-400">Session Takes</div>
-              <div className="text-xl font-bold font-mono text-violet-300 mt-0.5">
-                {sessionTakes.length}
-              </div>
-            </div>
-            <div className="glass-surface rounded-xl p-3">
-              <div className="text-[11px] text-neutral-400">Unsent Takes</div>
-              <div className="text-xl font-bold font-mono text-neutral-100 mt-0.5">
-                {unsentTakes.length}
-              </div>
-            </div>
-            <div className="glass-surface rounded-xl p-3">
-              <div className="text-[11px] text-neutral-400">Status</div>
-              <div className="text-xs font-medium text-neutral-200 mt-1.5 truncate">
-                {statusMessage}
-              </div>
-            </div>
-          </div>
+            <input
+              type="search"
+              value={wordSearch}
+              onChange={(event) => setWordSearch(event.target.value)}
+              placeholder="Search words"
+              aria-label="Search word labels"
+              className="min-h-9 w-full rounded-[var(--radius-input)] border border-[var(--line)] bg-[var(--paper-2)] pl-9 pr-3 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            />
+          </label>
         </div>
 
-        <Panel className="lg:col-span-6 space-y-4 p-4 sm:p-5">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-sm font-medium text-neutral-100">Step 2 · Choose a word</h3>
-              <p className="mt-1 text-xs text-neutral-500">Takes in this session: {sessionTakes.length}</p>
-            </div>
-            <label className="relative block sm:w-56">
-              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" aria-hidden="true" />
-              <input
-                type="search"
-                value={wordSearch}
-                onChange={(event) => setWordSearch(event.target.value)}
-                placeholder="Search words"
-                aria-label="Search word labels"
-                className="min-h-9 w-full rounded-lg border border-white/10 bg-black/25 pl-9 pr-3 text-xs text-neutral-100 placeholder:text-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80"
-              />
-            </label>
-          </div>
-
-          {visibleWords.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        {visibleWords.length > 0 ? (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
             {visibleWords.map((w) => {
               const count = perWordCounts[w] ?? 0
               const pct = Math.min(100, Math.round((count / TARGET_WORD_TAKES) * 100))
@@ -904,36 +692,279 @@ export function WordCollectTab() {
                   onClick={() => setSelectedWord(w)}
                   aria-pressed={isSelected}
                   aria-label={`${w}, ${count} takes${isSelected ? ', selected' : ''}`}
-                  className={`rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80 cursor-pointer disabled:opacity-60 ${
+                  className={`cursor-pointer rounded-[var(--radius-chip)] border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 ${
                     isSelected
-                      ? 'border-violet-300/40 bg-violet-400/[0.12]'
-                      : 'border-white/[0.07] bg-black/20 hover:border-white/20 hover:bg-white/[0.04]'
+                      ? 'border-[var(--accent)] bg-[var(--paper-2)] ring-1 ring-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--paper)] hover:border-[var(--ink)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-semibold text-neutral-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-sm font-semibold ${
+                        isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink)]'
+                      }`}
+                    >
                       {w}
                     </span>
-                    <span className="text-xs font-mono text-violet-200">
-                      {count} / {TARGET_WORD_TAKES}
+                    <span className="font-mono text-xs tabular-nums text-[var(--muted)]">
+                      {count}/{TARGET_WORD_TAKES}
                     </span>
                   </div>
-                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div className="mt-2 h-0.5 w-full overflow-hidden bg-[var(--line)]">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-violet-400 to-cyan-300"
+                      className="h-full bg-[var(--accent)]"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                 </button>
               )
             })}
+          </div>
+        ) : (
+          <p
+            className="border-y border-[var(--line)] py-6 text-center text-xs text-[var(--muted)]"
+            role="status"
+          >
+            No word labels match &ldquo;{wordSearch}&rdquo;.
+          </p>
+        )}
+      </Panel>
+
+      {/* Step 3: Session ID + Record + Stage */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-6">
+          <Panel surface="paper" className="space-y-5 p-5 sm:p-6">
+            <div className="border-b border-[var(--line)] pb-4">
+              <h2 className="font-display text-lg font-semibold text-[var(--ink)]">
+                Step 3 · Session ID and capture
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--ink-2)]">
+                Captures {SEQUENCE_LENGTH} frames at {SEQUENCE_FPS} fps ({FRAME_FEATURE_SIZE} features/frame) with skeleton replay.
+              </p>
             </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="word-session-input"
+                className="block text-xs font-medium text-[var(--ink)]"
+              >
+                Session ID
+              </label>
+              <input
+                id="word-session-input"
+                value={sessionName}
+                onChange={(e) => setSessionName(e.target.value)}
+                disabled={phase === 'countdown' || phase === 'capturing'}
+                placeholder="train_words_s1"
+                className="min-h-10 w-full rounded-[var(--radius-input)] border border-[var(--line)] bg-[var(--paper-2)] px-3 font-mono text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-50"
+              />
+              <p className="text-xs text-[var(--muted)]">
+                Use <code className="font-mono text-[var(--ink)]">train_*</code>,{' '}
+                <code className="font-mono text-[var(--ink)]">val_*</code>, or{' '}
+                <code className="font-mono text-[var(--ink)]">test_*</code> prefixes.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 border-y border-[var(--line)] py-4">
+              <ProgressRing
+                value={Math.min(1, selectedWordCount / TARGET_WORD_TAKES)}
+                size={68}
+                stroke={4}
+                tone="accent"
+                label={`Take target for ${selectedWord}`}
+              >
+                {selectedWordCount}/{TARGET_WORD_TAKES}
+              </ProgressRing>
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone="accent">Selected: {selectedWord}</Chip>
+                <Chip>
+                  {selectedWord === IDLE_WORD_LABEL ? 'Rest / idle' : 'Dynamic sign'}
+                </Chip>
+              </div>
+            </div>
+
+            <dl className="grid grid-cols-3 gap-4">
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Live n_hands</dt>
+                <dd className="font-mono mt-1 text-lg font-semibold tabular-nums text-[var(--ink)]">
+                  {nHands}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Session takes</dt>
+                <dd className="font-mono mt-1 text-lg font-semibold tabular-nums text-[var(--ink)]">
+                  {sessionTakes.length}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Unsent</dt>
+                <dd className="font-mono mt-1 text-lg font-semibold tabular-nums text-[var(--ink)]">
+                  {unsentTakes.length}
+                </dd>
+              </div>
+            </dl>
+
+            {lastError && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-[var(--radius-chip)] border border-[var(--err)] bg-[var(--paper-2)] px-3.5 py-2.5 text-xs text-[var(--err)]"
+              >
+                <WarningCircle size={15} weight="regular" aria-hidden="true" />
+                <span>{lastError}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {phase === 'idle' && (
+                <Button
+                  disabled={!cameraReady}
+                  onClick={handleStartRecord}
+                  variant="primary"
+                  icon={<Play size={15} weight="regular" />}
+                >
+                  Start take
+                </Button>
+              )}
+              {(phase === 'countdown' || phase === 'capturing') && (
+                <Button
+                  onClick={handleCancelCapture}
+                  variant="danger"
+                  icon={<X size={15} weight="regular" />}
+                >
+                  Stop
+                </Button>
+              )}
+
+              <Button
+                variant="secondary"
+                onClick={() => void handleDownloadCSV()}
+                icon={<DownloadSimple size={15} weight="regular" />}
+              >
+                Download CSV
+              </Button>
+
+              <Button
+                variant="secondary"
+                onClick={() => void handleSendToBackend()}
+                disabled={unsentTakes.length === 0 || uploadProgress !== null}
+                icon={<UploadSimple size={15} weight="regular" />}
+              >
+                {uploadProgress || `Send (${unsentTakes.length})`}
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleDeleteLastTakes(1)}
+                disabled={sessionTakes.length === 0 || phase !== 'idle'}
+                icon={<Trash size={14} weight="regular" />}
+              >
+                Delete 1
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleDeleteLastTakes(10)}
+                disabled={sessionTakes.length === 0 || phase !== 'idle'}
+                icon={<Trash size={14} weight="regular" />}
+              >
+                Delete 10
+              </Button>
+            </div>
+          </Panel>
+        </div>
+
+        <div className="space-y-3 lg:col-span-6">
+          {phase === 'review' && pendingTake ? (
+            <Panel surface="paper" className="space-y-4 p-5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--ink)]">
+                  Replay: &ldquo;{pendingTake.word}&rdquo;
+                </span>
+                <span className="font-mono tabular-nums text-[var(--muted)]">
+                  Frame {replayFrameIdx}/{SEQUENCE_LENGTH} · Hands: {pendingTake.framesWithHand}/{SEQUENCE_LENGTH}
+                </span>
+              </div>
+
+              <canvas
+                ref={replayCanvasRef}
+                width={640}
+                height={360}
+                className="aspect-video w-full border border-[var(--line)] bg-[var(--stage)]"
+                style={{ transform: 'scaleX(-1)' }}
+              />
+
+              {lowHandCoverage && (
+                <p className="rounded-[var(--radius-chip)] border border-[var(--err)] bg-[var(--paper-2)] px-3 py-2 text-xs text-[var(--err)]">
+                  Only {pendingTake.framesWithHand}/{SEQUENCE_LENGTH} frames detected a hand. Consider discarding.
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2">
+                <Button size="sm" variant="secondary" onClick={handleDiscardTake}>
+                  Discard
+                </Button>
+                <Button size="sm" variant="primary" onClick={handleKeepTake}>
+                  Keep take
+                </Button>
+              </div>
+            </Panel>
           ) : (
-            <p className="rounded-xl border border-white/[0.07] bg-black/15 px-4 py-6 text-center text-xs text-neutral-400" role="status">
-              No word labels match “{wordSearch}”.
-            </p>
+            <div className="border border-[var(--line)] bg-[var(--stage)]">
+              <div className="relative aspect-video w-full overflow-hidden bg-[var(--stage)]">
+                <video
+                  ref={videoRef}
+                  className="h-full w-full object-cover"
+                  style={{ transform: 'scaleX(-1)' }}
+                  muted
+                  playsInline
+                />
+                <canvas
+                  ref={canvasRef}
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                  style={{ transform: 'scaleX(-1)' }}
+                />
+
+                {!cameraReady && !lastError && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--paper)] text-xs text-[var(--ink)]">
+                    <Camera size={22} weight="regular" aria-hidden="true" />
+                    <span>Initializing camera and hand landmarker...</span>
+                  </div>
+                )}
+
+                {phase === 'countdown' && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#121110]/80">
+                    <span className="font-mono text-xs uppercase tracking-widest text-[var(--line)]">
+                      Recording &ldquo;{selectedWord}&rdquo; in
+                    </span>
+                    <span className="font-mono text-6xl font-semibold tabular-nums text-[var(--paper)]">
+                      {countdown}
+                    </span>
+                  </div>
+                )}
+
+                {phase === 'capturing' && (
+                  <div className="absolute left-3 right-3 top-3 flex items-center justify-between border border-[var(--accent)] bg-[var(--stage)] px-3 py-1.5 font-mono text-xs text-[var(--paper)]">
+                    <span className="text-[var(--accent)]">REC · {selectedWord}</span>
+                    <span>
+                      {capturedCount}/{SEQUENCE_LENGTH} frames
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ink-2)] bg-[var(--stage)] px-4 py-2.5 font-mono text-xs tabular-nums text-[var(--paper)]">
+                <span>Hands: {nHands}</span>
+                <span className="text-[var(--line)]">{statusMessage}</span>
+              </div>
+            </div>
           )}
-        </Panel>
+
+          {phase === 'review' && (
+            <video ref={videoRef} className="hidden" muted playsInline />
+          )}
+          {phase === 'review' && <canvas ref={canvasRef} className="hidden" />}
+        </div>
       </div>
     </div>
   )

@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision'
-import { AlertCircle, Camera, Check, Download, Pause, Play, Search, Trash2 } from 'lucide-react'
+import {
+  Camera,
+  DownloadSimple,
+  MagnifyingGlass,
+  Pause,
+  Play,
+  Trash,
+  WarningCircle,
+} from '@phosphor-icons/react'
+import { COLOR_TOKENS } from '../../design/tokens'
 import { WordCollectTab } from './WordCollectTab'
-import { Button, Chip, Panel, ProgressBar, ProgressRing, Tabs } from '../../components/ui'
+import {
+  Button,
+  Chip,
+  Panel,
+  ProgressBar,
+  ProgressRing,
+  Tabs,
+} from '../../components/ui'
 import {
   apiCollectSamplesBulk,
   apiDeleteLastSamples,
@@ -68,6 +84,9 @@ function saveStoredSamples(samples: StoredSample[]): boolean {
   }
 }
 
+/**
+ * Renders hand landmarks outside React state in two tones: accent (hand 1) and paper (hand 2).
+ */
 function drawOverlay(
   ctx: CanvasRenderingContext2D,
   hands: NormalizedLandmark[][],
@@ -75,9 +94,13 @@ function drawOverlay(
   height: number
 ) {
   ctx.clearRect(0, 0, width, height)
-  for (const landmarks of hands) {
-    ctx.strokeStyle = 'rgba(167, 139, 250, 0.85)'
-    ctx.lineWidth = 2.5
+  const tones = [COLOR_TOKENS.accent, COLOR_TOKENS.paper]
+
+  for (const [handIdx, landmarks] of hands.entries()) {
+    const tone = tones[handIdx % tones.length]
+    ctx.strokeStyle = tone
+    ctx.fillStyle = tone
+    ctx.lineWidth = 1.5
     ctx.beginPath()
     for (const { start, end } of HandLandmarker.HAND_CONNECTIONS) {
       const a = landmarks[start]
@@ -91,8 +114,7 @@ function drawOverlay(
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i]
       ctx.beginPath()
-      ctx.arc(lm.x * width, lm.y * height, i === 0 ? 5 : 3.5, 0, Math.PI * 2)
-      ctx.fillStyle = i === 0 ? '#c4b5fd' : '#7c3aed'
+      ctx.arc(lm.x * width, lm.y * height, i === 0 ? 3.5 : 2.25, 0, Math.PI * 2)
       ctx.fill()
     }
   }
@@ -109,40 +131,47 @@ export function CollectPage() {
   const [collectMode, setCollectMode] = useState<'letters' | 'words'>('letters')
 
   return (
-    <div className="space-y-7">
-      <header className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-        <div>
-          <Chip tone="accent">Data studio</Chip>
-          <h1 className="font-display mt-3 text-3xl font-semibold tracking-[-0.045em] text-white sm:text-4xl">Collect examples.</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-neutral-400">
-            Build labeled sessions for training and evaluation. Camera frames remain on this device.
+    <div className="space-y-8">
+      {/* Step 1: Mode header */}
+      <header className="flex flex-col justify-between gap-4 border-b border-[var(--line)] pb-6 md:flex-row md:items-end">
+        <div className="space-y-2">
+          <Chip>Step 1 · Collection mode</Chip>
+          <h1 className="font-display text-3xl font-semibold text-[var(--ink)] sm:text-4xl">
+            Collect labeled samples
+          </h1>
+          <p className="max-w-2xl text-sm text-[var(--ink-2)]">
+            Record hand geometry locally and export clean CSV sessions. Camera video never leaves your device.
           </p>
         </div>
+
         <Tabs<'letters' | 'words'>
-          label="Collection mode"
+          label="Step 1 · Mode"
           value={collectMode}
           onChange={setCollectMode}
           items={[
-            { id: 'letters' as const, label: 'Letters' },
-            { id: 'words' as const, label: 'Words' },
+            { id: 'letters', label: 'Letters' },
+            { id: 'words', label: 'Words' },
           ]}
         />
       </header>
 
-      <ol aria-label="Collection steps" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <ol
+        aria-label="Collection steps"
+        className="grid grid-cols-1 divide-y divide-[var(--line)] border border-[var(--line)] bg-[var(--paper-2)] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      >
         {[
-          { title: 'Choose mode', detail: 'Letters or word takes' },
-          { title: 'Choose label', detail: 'Pick a sign and session' },
-          { title: 'Record samples', detail: 'Review counts and export' },
-        ].map((step, index) => (
-          <li key={step.title}           className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${index === 1 ? 'border-violet-300/20 bg-violet-300/[0.06]' : 'border-white/[0.07] bg-white/[0.025]'}`}>
-            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border text-xs font-mono ${index === 1 ? 'border-violet-300/30 bg-violet-300/10 text-violet-100' : 'border-white/10 bg-white/[0.04] text-neutral-400'}`}>
-              {index === 0 ? <Check size={14} /> : `0${index + 1}`}
+          { step: '01', title: 'Mode', detail: collectMode === 'letters' ? 'Static letters (131 features)' : 'Dynamic words (30 x 135)' },
+          { step: '02', title: 'Label', detail: 'Search and pick a target sign' },
+          { step: '03', title: 'Session and record', detail: 'Name split, record, export CSV' },
+        ].map((item) => (
+          <li key={item.step} className="flex items-baseline gap-3 px-4 py-3">
+            <span className="font-mono text-xs font-semibold text-[var(--accent)]">
+              {item.step}
             </span>
-            <span>
-              <span className="block text-xs font-medium text-neutral-200">{step.title}</span>
-              <span className="mt-0.5 block text-[11px] text-neutral-500">{step.detail}</span>
-            </span>
+            <div>
+              <span className="text-sm font-medium text-[var(--ink)]">{item.title}</span>
+              <span className="ml-2 text-xs text-[var(--muted)]">{item.detail}</span>
+            </div>
           </li>
         ))}
       </ol>
@@ -178,6 +207,7 @@ function LetterCollectTab() {
   const lastSampleTimeRef = useRef<number>(0)
   const samplesRef = useRef<StoredSample[]>(samples)
   const flushingRef = useRef<boolean>(false)
+  const overlayClearRef = useRef<boolean>(true)
   const nextIdRef = useRef<number>(
     samples.reduce((max, s) => Math.max(max, s.id), 0) + 1
   )
@@ -292,6 +322,7 @@ function LetterCollectTab() {
             ) {
               canvas.width = video.videoWidth
               canvas.height = video.videoHeight
+              overlayClearRef.current = true
             }
 
             const now = performance.now()
@@ -301,7 +332,13 @@ function LetterCollectTab() {
               const results = landmarker.detectForVideo(video, now)
               const ctx = canvas.getContext('2d')
               if (ctx) {
-                drawOverlay(ctx, results.landmarks, canvas.width, canvas.height)
+                if (results.landmarks.length > 0) {
+                  drawOverlay(ctx, results.landmarks, canvas.width, canvas.height)
+                  overlayClearRef.current = false
+                } else if (!overlayClearRef.current) {
+                  ctx.clearRect(0, 0, canvas.width, canvas.height)
+                  overlayClearRef.current = true
+                }
               }
 
               const detected = Math.min(results.landmarks.length, 2)
@@ -405,7 +442,10 @@ function LetterCollectTab() {
   }, [sessionSamples])
 
   const visibleLabels = useMemo(
-    () => LABELS.filter((label) => label.toLowerCase().includes(labelSearch.trim().toLowerCase())),
+    () =>
+      LABELS.filter((label) =>
+        label.toLowerCase().includes(labelSearch.trim().toLowerCase())
+      ),
     [labelSearch]
   )
 
@@ -499,7 +539,7 @@ function LetterCollectTab() {
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
       setStatusMessage(
-        `Downloaded ${localSessionRows.length} samples offline CSV (${TOTAL_FEATURE_SIZE} features).`
+        `Downloaded ${localSessionRows.length} samples (${TOTAL_FEATURE_SIZE + 3} columns).`
       )
       return
     }
@@ -525,196 +565,39 @@ function LetterCollectTab() {
   }, [activeSessionName])
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-100">
-            Letter samples
-          </h2>
-          <p className="mt-1 text-xs text-neutral-400">
-            Captures {TOTAL_FEATURE_SIZE}-feature normalized vectors at {TARGET_SAMPLE_RATE_HZ} samples/sec (0-hand frames skipped)
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-          <Chip tone={nHands > 0 ? 'ok' : 'neutral'}>Hands: {nHands}</Chip>
-          <Chip>Accepted: {acceptedLabel}</Chip>
-          <Chip tone="accent">Ideal: {idealHands === 'any' ? 'any' : `${idealHands} hand${idealHands === 2 ? 's' : ''}`}</Chip>
-          <Chip tone={skippedCount > 0 ? 'accent' : 'neutral'}>Skipped: {skippedCount}</Chip>
-          <Chip>Total: {sessionSamples.length}</Chip>
-        </div>
-      </div>
-
-      <Panel className="p-4 sm:p-5">
-        <div className="grid gap-4 xl:grid-cols-[minmax(12rem,1fr)_minmax(11rem,0.8fr)_auto_auto] xl:items-end">
-          <div className="flex flex-col gap-1.5">
-          <label htmlFor="session-input" className="text-[11px] text-neutral-400">
-            <span className="font-medium text-neutral-200">Step 2 · Session ID</span>
+    <div className="space-y-6">
+      {/* Step 2: Label grid */}
+      <Panel surface="paper" className="space-y-4 p-5 sm:p-6">
+        <div className="flex flex-col justify-between gap-3 border-b border-[var(--line)] pb-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[var(--ink)]">
+              Step 2 · Choose a label
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--ink-2)]">
+              Counts below reflect samples collected in session{' '}
+              <span className="font-mono text-[var(--ink)]">{activeSessionName}</span>.
+            </p>
+          </div>
+          <label className="relative block sm:w-60">
+            <MagnifyingGlass
+              size={15}
+              weight="regular"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={labelSearch}
+              onChange={(event) => setLabelSearch(event.target.value)}
+              placeholder="Search A-Z or NONE"
+              aria-label="Search letter labels"
+              className="min-h-9 w-full rounded-[var(--radius-input)] border border-[var(--line)] bg-[var(--paper-2)] pl-9 pr-3 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            />
           </label>
-          <input
-            id="session-input"
-            value={sessionName}
-            onChange={(e) => setSessionName(e.target.value)}
-            placeholder="train_s1"
-            className="min-h-10 rounded-xl border border-white/10 bg-black/25 px-3 text-sm text-neutral-100 placeholder:text-neutral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80"
-          />
-          <span className="text-[11px] text-neutral-500">Use train_*, val_*, or test_* to identify the split.</span>
         </div>
 
-        <div className="flex min-h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.035] px-3 py-2">
-          <span className="text-[11px] text-neutral-500">Selected label</span>
-          <span className="font-display text-lg font-semibold text-violet-200">{selectedLabel}</span>
-          <span className="text-[11px] text-neutral-400">{selectedLabelCount} samples · {acceptedLabel} hand(s)</span>
-        </div>
-
-        <div className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.035] px-3 py-2">
-          <ProgressRing value={labelGoalProgress} size={48} stroke={4} label={`Session sample goal for ${selectedLabel}`}>
-            <span className="font-mono text-[10px] text-neutral-200">{selectedLabelCount}/{TARGET_SAMPLES_PER_LABEL}</span>
-          </ProgressRing>
-          <div className="min-w-24">
-            <div className="text-[11px] font-medium text-neutral-200">Session goal</div>
-            <div className="mt-0.5 text-[10px] text-neutral-500">Display only · no auto-stop</div>
-            <ProgressBar value={labelGoalProgress * 100} className="mt-2 h-1" />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            disabled={!cameraReady}
-            onClick={() => {
-              setIsRecording((prev) => !prev)
-              setStatusMessage(
-                !isRecording ? `Recording "${selectedLabel}"...` : 'Paused'
-              )
-            }}
-            variant={isRecording ? 'danger' : 'primary'}
-            icon={isRecording ? <Pause size={15} /> : <Play size={15} />}
-          >
-            {isRecording ? 'Stop Recording' : 'Start Recording'}
-          </Button>
-
-          <Button
-            onClick={() => void handleDeleteLast()}
-            disabled={sessionSamples.length === 0}
-            icon={<Trash2 size={14} />}
-            size="sm"
-          >
-            Delete {DELETE_BATCH_SIZE}
-          </Button>
-
-          <Button
-            onClick={() => void handleDownloadCSV()}
-            icon={<Download size={14} />}
-            size="sm"
-          >
-            Download CSV
-          </Button>
-        </div>
-        </div>
-      </Panel>
-
-      {handCountMismatch && (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
-        >
-          <span className="font-semibold">
-            {idealHands === 2 ? 'Show both hands' : 'Show only one hand'}
-          </span>{' '}
-          &mdash; &quot;{selectedLabel}&quot; accepts n_hands = {acceptedLabel},
-          currently detected n_hands = {nHands}. Mismatched frames are skipped while
-          recording (skipped: {skippedCount}).
-        </div>
-      )}
-
-      {needsIdealTwoHint && (
-        <div className="rounded-xl border border-neutral-700 bg-neutral-900/80 px-4 py-2 text-xs text-neutral-300">
-          Hint: &quot;{selectedLabel}&quot; is ideally 2 hands (1 hand is also
-          accepted and recorded).
-        </div>
-      )}
-
-      {isNoneSelected && (
-        <div className="rounded-xl border border-violet-500/35 bg-violet-950/25 px-4 py-2.5 text-xs text-violet-200">
-          Record relaxed hands, hands moving between letters, half-formed signs,
-          fists, open palms, hands entering and leaving the frame.
-        </div>
-      )}
-
-      {lastError && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-300/20 bg-rose-500/[0.08] px-4 py-3 text-sm text-rose-100">
-          <AlertCircle size={16} aria-hidden="true" />
-          {lastError}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-6 space-y-3">
-          <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-neutral-950 shadow-2xl shadow-black/30">
-            <video
-              ref={videoRef}
-              className="h-full w-full object-cover"
-              style={{ transform: 'scaleX(-1)' }}
-              muted
-              playsInline
-            />
-            <canvas
-              ref={canvasRef}
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-              style={{ transform: 'scaleX(-1)' }}
-            />
-            {!cameraReady && !lastError && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-neutral-950/80 text-xs text-neutral-300">
-                <Camera size={22} className="text-violet-200" aria-hidden="true" />
-                <span>Initializing camera and hand landmarker…</span>
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-violet-300 border-r-transparent" />
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="glass-surface rounded-xl p-3">
-              <div className="text-[11px] text-neutral-400">Session Total</div>
-              <div className="text-xl font-bold font-mono text-violet-300 mt-0.5">
-                {sessionSamples.length}
-              </div>
-            </div>
-            <div className="glass-surface rounded-xl p-3">
-              <div className="text-[11px] text-neutral-400">Unsent Buffer</div>
-              <div className="text-xl font-bold font-mono text-neutral-100 mt-0.5">
-                {unsentCount}
-              </div>
-            </div>
-            <div className="glass-surface rounded-xl p-3">
-              <div className="text-[11px] text-neutral-400">Status</div>
-              <div className="text-xs font-medium text-neutral-200 mt-1.5 truncate">
-                {statusMessage}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <Panel className="lg:col-span-6 space-y-4 p-4 sm:p-5">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-sm font-medium text-neutral-100">Step 2 · Choose a label</h3>
-              <p className="mt-1 text-xs text-neutral-500">Counts show samples collected in this session.</p>
-            </div>
-            <label className="relative block sm:w-56">
-              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" aria-hidden="true" />
-              <input
-                type="search"
-                value={labelSearch}
-                onChange={(event) => setLabelSearch(event.target.value)}
-                placeholder="Search labels"
-                aria-label="Search letter labels"
-                className="min-h-9 w-full rounded-lg border border-white/10 bg-black/25 pl-9 pr-3 text-xs text-neutral-100 placeholder:text-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80"
-              />
-            </label>
-          </div>
-
-          {visibleLabels.length > 0 ? (
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+        {visibleLabels.length > 0 ? (
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-7 lg:grid-cols-9">
             {visibleLabels.map((l) => {
               const count = perLabelCounts[l] ?? 0
               const pct = Math.min(100, Math.round((count / TARGET_SAMPLES_PER_LABEL) * 100))
@@ -726,31 +609,248 @@ function LetterCollectTab() {
                   onClick={() => setSelectedLabel(l)}
                   aria-pressed={isSelected}
                   aria-label={`${l}, ${count} samples${isSelected ? ', selected' : ''}`}
-                  className={`rounded-xl border p-2.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80 cursor-pointer ${isSelected
-                    ? 'border-violet-300/40 bg-violet-400/[0.12]'
-                    : 'border-white/[0.07] bg-black/20 hover:border-white/20 hover:bg-white/[0.04]'
-                    }`}
+                  className={`cursor-pointer rounded-[var(--radius-chip)] border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                    isSelected
+                      ? 'border-[var(--accent)] bg-[var(--paper-2)] ring-1 ring-[var(--accent)]'
+                      : 'border-[var(--line)] bg-[var(--paper)] hover:border-[var(--ink)]'
+                  }`}
                 >
-                  <div className="font-display text-base font-semibold text-neutral-100">{l}</div>
-                  <div className="my-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span
+                      className={`font-display text-sm font-semibold ${
+                        isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink)]'
+                      }`}
+                    >
+                      {l}
+                    </span>
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                      {count}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-0.5 w-full overflow-hidden bg-[var(--line)]">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-violet-400 to-cyan-300"
+                      className="h-full bg-[var(--accent)]"
                       style={{ width: `${pct}%` }}
                     />
-                  </div>
-                  <div className="font-mono text-[10px] text-neutral-400">
-                    {count} / {TARGET_SAMPLES_PER_LABEL}
                   </div>
                 </button>
               )
             })}
+          </div>
+        ) : (
+          <p
+            className="border-y border-[var(--line)] py-6 text-center text-xs text-[var(--muted)]"
+            role="status"
+          >
+            No letter labels match &ldquo;{labelSearch}&rdquo;.
+          </p>
+        )}
+
+        {isNoneSelected && (
+          <div className="rounded-[var(--radius-chip)] border border-[var(--line)] bg-[var(--paper-2)] px-4 py-3 text-xs text-[var(--ink)]">
+            Record relaxed hands, hands moving between letters, half-formed signs,
+            fists, open palms, hands entering and leaving the frame.
+          </div>
+        )}
+      </Panel>
+
+      {/* Step 3: Session ID + Recording panel + camera stage */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-6">
+          <Panel surface="paper" className="space-y-5 p-5 sm:p-6">
+            <div className="border-b border-[var(--line)] pb-4">
+              <h2 className="font-display text-lg font-semibold text-[var(--ink)]">
+                Step 3 · Session ID and recording
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--ink-2)]">
+                Captures {TOTAL_FEATURE_SIZE}-feature vectors at {TARGET_SAMPLE_RATE_HZ} Hz (CSV has 134 columns: label, session_id, n_hands, f0..f130).
+              </p>
             </div>
-          ) : (
-            <p className="rounded-xl border border-white/[0.07] bg-black/15 px-4 py-6 text-center text-xs text-neutral-400" role="status">
-              No letter labels match “{labelSearch}”.
-            </p>
-          )}
-        </Panel>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="session-input"
+                className="block text-xs font-medium text-[var(--ink)]"
+              >
+                Session ID
+              </label>
+              <input
+                id="session-input"
+                value={sessionName}
+                onChange={(e) => setSessionName(e.target.value)}
+                placeholder="train_s1"
+                className="min-h-10 w-full rounded-[var(--radius-input)] border border-[var(--line)] bg-[var(--paper-2)] px-3 font-mono text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              />
+              <p className="text-xs text-[var(--muted)]">
+                Use <code className="font-mono text-[var(--ink)]">train_*</code>,{' '}
+                <code className="font-mono text-[var(--ink)]">val_*</code>, or{' '}
+                <code className="font-mono text-[var(--ink)]">test_*</code> prefixes so training, validation, and held-out test sessions stay separate.
+              </p>
+            </div>
+
+            {/* Progress ring + accepted-hands metadata */}
+            <div className="flex flex-wrap items-center gap-4 border-y border-[var(--line)] py-4">
+              <ProgressRing
+                value={labelGoalProgress}
+                size={68}
+                stroke={4}
+                tone="accent"
+                label={`Session sample target for ${selectedLabel}`}
+              >
+                {selectedLabelCount}/{TARGET_SAMPLES_PER_LABEL}
+              </ProgressRing>
+
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Chip tone="accent">Selected: {selectedLabel}</Chip>
+                  <Chip>
+                    Accepted hands: {acceptedLabel}
+                  </Chip>
+                  <Chip>
+                    Ideal: {idealHands === 'any' ? 'any' : `${idealHands} hand${idealHands === 2 ? 's' : ''}`}
+                  </Chip>
+                </div>
+                <ProgressBar
+                  value={labelGoalProgress * 100}
+                  label="Target sample progress"
+                />
+              </div>
+            </div>
+
+            {/* Live telemetry counters */}
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Live n_hands</dt>
+                <dd className="font-mono mt-1 text-lg font-semibold tabular-nums text-[var(--ink)]">
+                  {nHands}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Skipped</dt>
+                <dd
+                  className={`font-mono mt-1 text-lg font-semibold tabular-nums ${
+                    skippedCount > 0 ? 'text-[var(--accent)]' : 'text-[var(--ink)]'
+                  }`}
+                >
+                  {skippedCount}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Session total</dt>
+                <dd className="font-mono mt-1 text-lg font-semibold tabular-nums text-[var(--ink)]">
+                  {sessionSamples.length}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--muted)]">Unsent</dt>
+                <dd className="font-mono mt-1 text-lg font-semibold tabular-nums text-[var(--ink)]">
+                  {unsentCount}
+                </dd>
+              </div>
+            </dl>
+
+            {handCountMismatch && (
+              <div
+                role="status"
+                className="rounded-[var(--radius-chip)] border border-[var(--err)] bg-[var(--paper-2)] px-3.5 py-2.5 text-xs text-[var(--ink)]"
+              >
+                <span className="font-semibold text-[var(--err)]">
+                  {idealHands === 2 ? 'Show both hands.' : 'Show only one hand.'}
+                </span>{' '}
+                &ldquo;{selectedLabel}&rdquo; accepts n_hands = {acceptedLabel}, detected {nHands}. Mismatched frames are skipped (skipped: {skippedCount}).
+              </div>
+            )}
+
+            {needsIdealTwoHint && (
+              <p className="rounded-[var(--radius-chip)] border border-[var(--line)] bg-[var(--paper-2)] px-3.5 py-2 text-xs text-[var(--ink-2)]">
+                Hint: &ldquo;{selectedLabel}&rdquo; is ideally 2 hands (1 hand is also accepted and recorded).
+              </p>
+            )}
+
+            {lastError && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-[var(--radius-chip)] border border-[var(--err)] bg-[var(--paper-2)] px-3.5 py-2.5 text-xs text-[var(--err)]"
+              >
+                <WarningCircle size={15} weight="regular" aria-hidden="true" />
+                <span>{lastError}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <Button
+                disabled={!cameraReady}
+                onClick={() => {
+                  setIsRecording((prev) => !prev)
+                  setStatusMessage(
+                    !isRecording ? `Recording "${selectedLabel}"` : 'Stopped'
+                  )
+                }}
+                variant={isRecording ? 'danger' : 'primary'}
+                icon={
+                  isRecording ? (
+                    <Pause size={15} weight="regular" />
+                  ) : (
+                    <Play size={15} weight="regular" />
+                  )
+                }
+              >
+                {isRecording ? 'Stop' : 'Start'}
+              </Button>
+
+              <Button
+                variant="secondary"
+                onClick={() => void handleDownloadCSV()}
+                icon={<DownloadSimple size={15} weight="regular" />}
+              >
+                Download CSV
+              </Button>
+
+              <Button
+                variant="ghost"
+                onClick={() => void handleDeleteLast()}
+                disabled={sessionSamples.length === 0}
+                icon={<Trash size={15} weight="regular" />}
+              >
+                Delete {DELETE_BATCH_SIZE}
+              </Button>
+            </div>
+          </Panel>
+        </div>
+
+        <div className="lg:col-span-6">
+          <div className="border border-[var(--line)] bg-[var(--stage)]">
+            <div className="relative aspect-video w-full overflow-hidden bg-[var(--stage)]">
+              <video
+                ref={videoRef}
+                className="h-full w-full object-cover"
+                style={{ transform: 'scaleX(-1)' }}
+                muted
+                playsInline
+              />
+              <canvas
+                ref={canvasRef}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                style={{ transform: 'scaleX(-1)' }}
+              />
+              {!cameraReady && !lastError && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--paper)] text-xs text-[var(--ink)]">
+                  <Camera size={22} weight="regular" aria-hidden="true" />
+                  <span>Initializing camera and hand landmarker...</span>
+                </div>
+              )}
+              {cameraReady && isRecording && (
+                <div className="absolute left-3 top-3 border border-[var(--accent)] bg-[var(--accent)] px-2.5 py-1 font-mono text-xs font-semibold text-[var(--paper)]">
+                  REC · {selectedLabel}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ink-2)] bg-[var(--stage)] px-4 py-2.5 font-mono text-xs tabular-nums text-[var(--paper)]">
+              <span>Hands: {nHands} · Accepted: {acceptedLabel}</span>
+              <span className="text-[var(--line)]">{statusMessage}</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   )
