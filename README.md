@@ -1,6 +1,6 @@
 # SignSetu
 
-Real-time Indian Sign Language (ISL) recognition in the browser, converting webcam hand signs into text and speech with zero video leaving the user's device.
+Real-time Indian Sign Language (ISL) recognition in the browser, converting webcam hand signs into text and speech with zero video leaving the user's device. SignSetu is built as a solo project.
 
 Many deaf and hard-of-hearing signers face daily friction when interacting with people who do not know ISL. SignSetu is a lightweight, privacy-first web tool that recognizes static ISL letters and dynamic two-hand word signs directly from a standard laptop or phone webcam using in-browser hand landmark tracking and ONNX inference.
 
@@ -44,45 +44,28 @@ flowchart LR
 
 ## Results
 
-All numbers below come strictly from [ml/reports/metrics.json](ml/reports/metrics.json) and [ml/reports/detection_report.csv](ml/reports/detection_report.csv).
+All evaluation figures live in [ml/reports/metrics.json](ml/reports/metrics.json) (copied to [frontend/public/reports/metrics.json](frontend/public/reports/metrics.json)) and [ml/reports/detection_report.csv](ml/reports/detection_report.csv), and are rendered dynamically with their split labels on `/dashboard` and `/about` (never hardcoded in markdown or JSX).
 
-### Letters Model (Static MLP, 131 features, 27 classes: `A`–`Z` + `NONE`)
-- **Held-out own-webcam test accuracy:** **not measured yet** (`0` held-out `val_*` / `test_*` sessions in `ml/data/own_samples.csv`; only `train_s1` exists so far).
-- **Stage 3 accuracy (`same-session contiguous split, optimistic, not a real held-out test`):**
-  - Split (no shuffling across blocks, per class in original `train_s1` order): first `70%` train (`2,382` raw / `6,288` augmented), middle `15%` validation (`514`), last `15%` test (`528` across `27` classes).
-  - Previous 23-class `model.onnx` on this split (`same-session contiguous split, optimistic, not a real held-out test`): **42.23%** (macro F1 `0.3288`, `NONE` misclassified as letters `19/19`).
-  - Baselines trained on `base + kaggle_prathum + own_train` (`same-session contiguous split, optimistic, not a real held-out test`):
-    - Random Forest: **94.13%** test (macro F1 `0.9372`, val `99.03%`)
-    - HistGradientBoosting: **93.18%** test (macro F1 `0.9271`, val `98.83%`)
-    - Keras baseline MLP (`128 -> 64`): **96.59%** test (macro F1 `0.9645`, val `99.61%`)
-  - Deployed Stage 3 Keras MLP (`3`-seed calibrated ensemble `[42, 101, 202]`, architecture `256 -> 128 -> 64`, `sqrt_balanced`, `label_smoothing=0.05`, selected `a_own_only` on val tie-break, `T=0.5052` baked before Softmax, ONNX parity `max_abs_diff = 2.68e-07`):
-    - **97.35%** (`same-session contiguous split, optimistic, not a real held-out test`), macro F1 `0.9727`, val `99.81%` (macro F1 `0.9980`).
-    - Mean calibrated confidence on `own_test`: **0.9957** correct vs **0.8560** wrong (`NONE->letter`: `2/19`, `letter->NONE`: `6/509`).
-- **Stage 3 data-source ablation (`same-session contiguous split, optimistic, not a real held-out test`):**
-  - `a_own_only` (deployed): val `99.81%` (F1 `0.9980`), test **97.35%** (F1 `0.9727`)
-  - `b_base_plus_own`: val `99.81%` (F1 `0.9980`), test **96.78%** (F1 `0.9662`)
-  - `c_kaggle_prathum_plus_own`: val `99.42%` (F1 `0.9939`), test **97.92%** (F1 `0.9790`), `NONE->letter: 1/19`, `letter->NONE: 3/509`
-  - `d_both_plus_own`: val `99.81%` (F1 `0.9980`), test **97.73%** (F1 `0.9770`), `NONE->letter: 1/19`, `letter->NONE: 4/509`
-- **Weakest classes on `own_test` (`same-session contiguous split, optimistic, not a real held-out test`):** `NONE` (`0.8095`, `n=19`), `Q` (`0.8125`, `n=19`), `R` (`0.8947`, `n=20`), `F` (`0.9231`, `n=20`), `C` (`0.9500`, `n=19`) and `O` (`0.9500`, `n=19`).
-- **Public grouped-split accuracy of deployed `a_own_only` model:** **38.24%** (macro F1 `0.4692` on `2,040` external static images).
-- **Public landmark extraction detection rate (base dataset):** `68.09%` (`478/702` images had 1 or 2 hands detected; `323` kept after `letters.json` and `C, I, O, U` source exclusion).
+### Letters Model (Static MLP, 131 features, `A`-`Z` + `NONE`)
+- **Held-out own-webcam test accuracy (`test_*` sessions):** **not measured yet**; `ml/data/own_samples.csv` currently contains only `train_s1`.
+- **Current evaluation split in `metrics.json`:** `split_details.mode = demo_contiguous_70_15_15`, labelled by `evaluation_label` as `"same-session contiguous split, optimistic, not a real held-out test"` (contiguous `train_s1` train/val/test blocks plus a secondary grouped split on public images). Inspect `/dashboard` or [ml/reports/metrics.json](ml/reports/metrics.json) for current accuracy, macro F1, baseline models (`random_forest`, `hist_gradient_boosting`, `keras_mlp`), ablation results (`a_own_only`, `b_base_plus_own`, `c_kaggle_prathum_plus_own`, `d_both_plus_own`), calibration temperature, and per-class F1 breakdown.
 
 ![Static Letters Confusion Matrix](ml/reports/figures/confusion_matrix.png)
 
-### Words Sequence Model (30 x 135, 1D-CNN vs GRU)
-- **Held-out own-webcam accuracy:** **not measured yet** (`ml/reports/sequence_metrics.json` has not been generated from recorded takes yet).
+### Words Sequence Model (`30 x 135`, `1D-CNN` vs `GRU`)
+- **Held-out own-webcam accuracy:** **not measured yet** (`frontend/public/model_seq/` and `ml/reports/sequence_metrics.json` have not been generated yet).
 - **Validation accuracy:** **not measured yet**.
 
 ---
 
 ## Dataset and Attribution
 
-| Dataset | Source / Citation | Licence | Classes Used | Images / Samples Used |
+| Dataset | Source / Citation | Licence | Classes Used | Storage and Scope |
 |---|---|---|---|---|
-| Base static dataset (`base`) | public ISL image dataset (`702` `128x128` JPGs, `23` classes) | **TODO (Source & Licence)** | `19` letters (`A`–`Z` excl. `H, J, Y` and excluded `C, I, O, U`) | `478` detected / `323` kept after `letters.json` + source exclusions |
-| Indian Sign Language (ISL) (`kaggle_prathum`, external disk) | Prathum Arikeri ([kaggle.com/datasets/prathumarikeri/indian-sign-language-isl](https://www.kaggle.com/datasets/prathumarikeri/indian-sign-language-isl)) | **TODO (Verify Kaggle dataset licence)** | `26` letters (`A`–`Z`; digits `1`–`9` skipped; exact `128x128` capped at `400`/class) | `10,400` sampled / `10,057` kept after `letters.json` filter (`ml/data/landmarks_external.csv` only; images not in repo) |
-| Own webcam letters (`own`) | Recorded via Collect page (`train_s1` only so far) | Project dataset | `27` classes (`A`–`Z` + `NONE`, `124` `NONE` samples) | `3,424` usable samples (`0` held-out `val_*` / `test_*` sessions yet) |
-| Own webcam words (`own_sequences`) | Recorded via Collect page | Project dataset | Dynamic word vocabulary | `0` takes recorded yet |
+| Base static dataset (`base`) | Public ISL image dataset (`ml/ISL_Dataset/`, gitignored; TODO: add original source URL) | **TODO (verify source & licence)** | Letters `A`–`Z` excl. `H, J, Y` and source-excluded `C, I, O, U` | Static landmarks stored in `ml/data/landmarks.csv` (`metrics.json` records counts per run) |
+| Indian Sign Language (ISL) (`kaggle_prathum`) | Prathum Arikeri ([kaggle.com/datasets/prathumarikeri/indian-sign-language-isl](https://www.kaggle.com/datasets/prathumarikeri/indian-sign-language-isl)) | **TODO (verify Kaggle dataset licence)** | Letters `A`–`Z` (digits skipped; filtered via `ml/config/letters.json`) | Images kept outside repo (`ml/config/local_paths.json`); extracted landmarks stored in `ml/data/landmarks_external.csv` |
+| Own webcam letters (`own`) | Self-recorded via SignSetu Collect page (`/collect` -> `ml/data/own_raw/`) | Project dataset (MIT) | Letters `A`–`Z` + `NONE` | Merged into `ml/data/own_samples.csv`; `train_s1` only so far |
+| Own webcam words (`own_sequences`) | Self-recorded via SignSetu Collect page Words tab (`/collect` -> `ml/data/own_raw_seq/`) | Project dataset (MIT) | Configurable words + `idle` (`ml/config/words.json`) | Merged into `ml/data/own_sequences.csv` (training pending) |
 
 - Note: Many public images are composited hands with multiple variants per source photo; external image files (`kaggle_prathum`) stay strictly outside the git repository, referenced via gitignored `ml/config/local_paths.json`.
 
@@ -102,12 +85,27 @@ npm install
 npm run dev
 ```
 - `predev` and `prebuild` run `scripts/fetch-assets.mjs` automatically to populate self-hosted MediaPipe WASM + `hand_landmarker.task` under `frontend/public/mediapipe/` and ONNX Runtime WASM under `frontend/public/ort/`.
-- **First-load size:** The initial visit downloads about 15 MB of browser-side WebAssembly runtimes and hand landmark/letter models; repeat visits load the cached WebAssembly, model, and hashed asset files from the browser cache. The Words mode panel and sequence ONNX classifier are lazy-loaded only when you switch to the Words tab.
+- **First-load size:** The initial visit downloads about 15 MB of browser-side WebAssembly runtimes and hand landmark/letter models; repeat visits load cached WebAssembly, model, and hashed asset files from the browser cache.
 - Production build & local preview:
 ```powershell
 npm --prefix frontend run build
 npm --prefix frontend run preview
 ```
+
+### Dev tools vs production
+
+Build flags live in [frontend/src/config/flags.ts](frontend/src/config/flags.ts) and [frontend/.env.example](frontend/.env.example):
+
+| Variable | Default in prod | Behaviour |
+|---|---|---|
+| `VITE_DEV_TOOLS` | `false` (`true` only in dev) | Controls `/collect`, `/design`, Live `Debug` controls, and the dev backend status badge. Lazy imports are stripped from production `dist/`. |
+| `VITE_SHOW_DASHBOARD` | `false` (always on in dev) | Controls the `/dashboard` route and whether `public/reports/` is copied into `dist/`. |
+| `VITE_ENABLE_WORDS` | `false` | Controls the Letters/Words switcher, Words UI/runtime chunks, and whether `public/model_seq/` is copied into `dist/`. |
+| `VITE_API_URL` | Unset (dev fallback `http://localhost:8000`) | Optional Django backend URL. When unset in production, no API calls run. |
+
+- Production visitor routes: `/`, `/about`, and `/privacy` (unknown paths, removed pages, and disabled routes render 404).
+- Recording training data locally: run `npm --prefix frontend run dev`, open `/collect`, record labeled webcam sessions (`train_*`, `val_*`, `test_*`), download CSVs into `ml/data/own_raw/`, and run `ml/merge_own.py` followed by `ml/train_static.py`.
+- Public static assets not used by production (such as `public/reports/`, `public/model_seq/` when Words is off, `favicon.svg`, and unreferenced `public/brand/` variants) stay in the repo and are excluded from `dist/` during build by [frontend/vite.config.ts](frontend/vite.config.ts).
 
 ### 2. ML Pipeline (venv, extract, train, export)
 ```powershell
@@ -188,10 +186,11 @@ The frontend uses React, TypeScript, Tailwind CSS, Framer Motion, Recharts, and 
 
 ### Folder structure (`frontend/src/`)
 - `design/`: design tokens (`tokens.ts`), springs and durations (`motion.ts`), and barrel export (`index.ts`).
+- `config/`: runtime/build flags (`flags.ts`) plus `letters.json` and `words.json`.
 - `components/ui/`: one file per primitive (`Button`, `Chip`, `EmptyState`, `IconButton`, `Kbd`, `Logo`, `Modal`, `Panel` + `ClickablePanel`, `ProgressBar`, `ProgressRing`, `Slider`, `Tabs`, `Toast` + `ToastRegion`, `Toggle`, `Tooltip`) re-exported from `index.ts`.
-- `components/layout/` & `components/ErrorBoundary.tsx`: sticky/mobile shell (`AppLayout.tsx`) and route error boundary.
-- `features/`: `live/` (Live recognition + settings + session trace), `collect/` (Letters + Words sample collector), `dashboard/` (Evaluation metrics + horizontal F1 chart + confusion matrix), `about/` (`AboutPage`), `legal/` (`PrivacyPage`, `TermsPage`, `RefundPage`, `ContactPage`), and dev-only `design/` (`/design` component catalog).
-- `lib/` & `config/`: ONNX/MediaPipe runtime, normalization/sequence parity math, commit state machines, API client, and `letters.json` / `words.json`.
+- `components/layout/` & `components/ErrorBoundary.tsx`: responsive app shell (`AppLayout.tsx`), dev-only `BackendStatusBadge.tsx`, and route error boundary.
+- `features/`: visitor screens (`live/`, `about/`, `legal/PrivacyPage.tsx`) plus dev-gated `collect/`, `dashboard/`, and `design/`.
+- `lib/`: ONNX/MediaPipe runtime, normalization/sequence parity math, commit controllers, and optional dev API client.
 
 ### Adding a UI component
 1. Create a focused file under `frontend/src/components/ui/<Component>.tsx` using CSS token variables and shared timing from `frontend/src/design/motion.ts`.
@@ -209,7 +208,7 @@ The frontend uses React, TypeScript, Tailwind CSS, Framer Motion, Recharts, and 
 
 ## Limitations
 
-- Trained on a single recorded own-webcam session (`train_s1`: `3,424` samples across `27` classes) plus filtered external image landmarks (`10,380` rows); generalization to unseen signers, different lighting/backgrounds, and separate sessions is **not yet verified** with held-out `val_*` / `test_*` webcam recordings.
+- Trained on a single recorded own-webcam session (`train_s1`) plus filtered external image landmarks (exact per-run sample counts are stored in `ml/reports/metrics.json`); generalization to unseen signers, different lighting/backgrounds, and separate sessions is **not yet verified** with held-out `val_*` / `test_*` webcam recordings.
 - Accuracy drops noticeably under harsh backlighting, cluttered backgrounds, varied skin-tone contrast, extreme camera angles, or rapid motion blur.
 - Covers `26` static letters (`A`–`Z`) plus `NONE` (`No sign`) and a small configurable word list; numeric digits (`1`–`9`) are not in Letters mode yet.
 - Word recognition relies solely on hand shapes and wrist trajectories; facial expressions, mouthing, and body posture (important in natural ISL) are not modeled.
@@ -221,8 +220,8 @@ The frontend uses React, TypeScript, Tailwind CSS, Framer Motion, Recharts, and 
 
 ## Privacy
 
-- All webcam frames are processed strictly inside your browser using local WebAssembly/WebGL runtimes (`MediaPipe` and `ONNX Runtime Web`). Raw video frames are never uploaded or stored.
-- If you enable the optional Django backend, only normalized numeric landmark arrays, class labels, feedback pairs, and aggregate session counts are transmitted.
+- All webcam video is processed strictly inside your browser using local WebAssembly/WebGL runtimes (`MediaPipe` and `ONNX Runtime Web`). Raw video frames are never uploaded or stored.
+- If you enable the optional Django backend (`VITE_API_URL`), it stores only numeric landmark vectors (`131`-dim or `30x135`), class/word labels, session names, confidence scores, feedback label pairs, random session UUIDs, and aggregate usage stats. Public write endpoints are disabled in production (`DEBUG=False`) unless a server `WRITE_TOKEN` is configured.
 
 ---
 

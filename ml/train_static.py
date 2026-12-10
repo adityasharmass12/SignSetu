@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 import random
@@ -34,6 +35,7 @@ REPO_ROOT = ML_DIR.parent
 DATA_DIR = ML_DIR / "data"
 MODELS_DIR = ML_DIR / "models"
 REPORTS_DIR = ML_DIR / "reports"
+EXPERIMENTS_DIR = REPORTS_DIR / "experiments"
 FIG_DIR = REPORTS_DIR / "figures"
 FRONTEND_MODEL_DIR = REPO_ROOT / "frontend" / "public" / "model"
 FRONTEND_REPORTS_DIR = REPO_ROOT / "frontend" / "public" / "reports"
@@ -60,7 +62,8 @@ FEATURE_COLS = [f"f{i}" for i in range(TOTAL_FEATURE_SIZE)]
 SEED = 42
 ENSEMBLE_SEEDS = [42, 101, 202]
 FOCUS_LETTERS = ["W", "M", "N", "Q", "A", "E", "R", "S", "H", "J", "Y"]
-DEMO_SPLIT_LABEL = "same-session contiguous split, optimistic, not a real held-out test"
+HELD_OUT_EVAL_MODE = "held_out_sessions"
+INVALID_EVAL_MODE = "same_session_split_not_valid"
 
 
 @dataclass(frozen=True)
@@ -565,28 +568,102 @@ def load_dataset_filtered(
     return df
 
 
-def split_own_contiguous_demo(own_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Per label in original order: first 70% train, next 15% val, last 15% test (no shuffling)."""
-    train_parts = []
-    val_parts = []
-    test_parts = []
-    for _, grp in own_df.groupby("label", sort=False):
-        n = len(grp)
-        t1 = int(n * 0.70)
-        t2 = int(n * 0.85)
-        if t1 < 1 or t2 <= t1 or n <= t2:
-            raise ValueError(f"Class too small for 70/15/15 split (n={n})")
-        train_parts.append(grp.iloc[:t1])
-        val_parts.append(grp.iloc[t1:t2])
-        test_parts.append(grp.iloc[t2:])
+def validate_session_availability(
+    own_df: pd.DataFrame,
+    val_session: str | None = None,
+    test_session: str | None = None,
+) -> dict:
+    """Validate whether separate non-test training, val*, and test* sessions exist.
 
-    tr_df = pd.concat(train_parts, ignore_index=False)
-    va_df = pd.concat(val_parts, ignore_index=False)
-    te_df = pd.concat(test_parts, ignore_index=False)
-    assert set(tr_df.index).isdisjoint(va_df.index)
-    assert set(tr_df.index).isdisjoint(te_df.index)
-    assert set(va_df.index).isdisjoint(te_df.index)
-    return tr_df.reset_index(drop=True), va_df.reset_index(drop=True), te_df.reset_index(drop=True)
+    Production replacement is refused unless at least one non-test training session,
+    one separate validation session starting with "val", and one held-out test session
+    starting with "test" are all present.
+    """
+    sessions = (
+        sorted(own_df["session_id"].astype(str).str.strip().unique().tolist())
+        if not own_df.empty and "session_id" in own_df.columns
+        else []
+    )
+    all_val = [s for s in sessions if s.lower().startswith("val")]
+    all_test = [s for s in sessions if s.lower().startswith("test")]
+    all_train = [
+        s
+        for s in sessions
+        if not s.lower().startswith("val") and not s.lower().startswith("test")
+    ]
+
+    selected_val: str | None = None
+    if val_session is not None:
+        if val_session.lower().startswith("val") and not val_session.lower().startswith("test"):
+            if val_session in all_val:
+                selected_val = val_session
+    elif all_val:
+        selected_val = "val_s1" if "val_s1" in all_val else all_val[0]
+
+    selected_tests: list[str] = []
+    if test_session is not None:
+        if test_session.lower().startswith("test") and test_session in all_test:
+            selected_tests = [test_session]
+    else:
+        selected_tests = list(all_test)
+
+    missing: list[str] = []
+    if not all_train:
+        missing.append("at least one non-test training session (e.g. train_s1)")
+    if selected_val is None:
+        if val_session:
+            missing.append(
+                f"a separate non-test validation session named '{val_session}' whose name starts with 'val'"
+            )
+        else:
+            missing.append(
+                "at least one separate non-test validation session whose name starts with 'val' (e.g. val_s1)"
+            )
+    if not selected_tests:
+        if test_session:
+            missing.append(
+                f"a held-out test session named '{test_session}' whose name starts with 'test'"
+            )
+        else:
+            missing.append(
+                "at least one held-out test session whose name starts with 'test' (e.g. test_s1)"
+            )
+
+    can_promote = len(missing) == 0
+    return {
+        "sessions": sessions,
+        "train_sessions": all_train,
+        "val_session": selected_val,
+        "test_sessions": selected_tests,
+        "missing": missing,
+        "can_promote": can_promote,
+    }
+
+
+def resolve_output_targets(can_promote: bool, run_timestamp: str | None = None) -> dict:
+    """Resolve output directories; blocked runs only write under ml/reports/experiments/<ts>/."""
+    ts = run_timestamp or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    if can_promote:
+        return {
+            "can_promote": True,
+            "evaluation_mode": HELD_OUT_EVAL_MODE,
+            "metrics_path": REPORTS_DIR / "metrics.json",
+            "figures_dir": FIG_DIR,
+            "copy_to_frontend_reports": True,
+            "allow_replace_frontend_model": True,
+            "staging_dir": MODELS_DIR / "stage3_candidate",
+        }
+    exp_dir = EXPERIMENTS_DIR / ts
+    return {
+        "can_promote": False,
+        "evaluation_mode": INVALID_EVAL_MODE,
+        "experiment_dir": exp_dir,
+        "metrics_path": exp_dir / "metrics.json",
+        "figures_dir": exp_dir / "figures",
+        "copy_to_frontend_reports": False,
+        "allow_replace_frontend_model": False,
+        "staging_dir": exp_dir / "candidate_model",
+    }
 
 
 def backup_existing_production_artifacts() -> dict[str, str]:
@@ -851,20 +928,23 @@ def compute_public_grouped_benchmark(pub_df: pd.DataFrame) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train Stage 3 static ISL classifier.")
     parser.add_argument(
-        "--demo-contiguous-split",
-        action="store_true",
-        help="Use 70/15/15 chronological per-class blocks of train_s1 (demo-only optimistic split).",
+        "--val-session",
+        type=str,
+        default=None,
+        help="Validation session ID starting with 'val' (auto-selects val_s1 / first val* session if omitted).",
     )
-    parser.add_argument("--val-session", type=str, default="val_s1")
-    parser.add_argument("--test-session", type=str, default=None)
+    parser.add_argument(
+        "--test-session",
+        type=str,
+        default=None,
+        help="Held-out test session ID starting with 'test' (uses all test* sessions if omitted).",
+    )
     args = parser.parse_args()
 
     set_seeds(SEED)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-
-    backup_info = backup_existing_production_artifacts()
 
     letters_cfg = load_letters_config()
     exclusions = load_source_exclusions()
@@ -886,60 +966,86 @@ def main() -> None:
 
     report_none_sample_count(own_df, "train_static.py")
 
-    if args.demo_contiguous_split:
-        own_train_df, own_val_df, own_test_df = split_own_contiguous_demo(own_df)
-        split_label = DEMO_SPLIT_LABEL
-        is_optimistic = True
-        has_real_test = False
-        test_sessions_used = ["train_s1[last_15%_contiguous]"]
-        val_session_used = "train_s1[middle_15%_contiguous]"
-    else:
-        if args.test_session:
-            is_test = own_df["session_id"] == args.test_session
-        else:
-            is_test = own_df["session_id"].str.lower().str.startswith("test")
-        if not is_test.any():
-            raise RuntimeError(
-                "No test* session found. Pass --demo-contiguous-split for demo split or record test_*."
-            )
-        is_val = own_df["session_id"] == args.val_session
-        if not is_val.any():
-            raise RuntimeError(f"Validation session '{args.val_session}' not found.")
-        own_test_df = own_df[is_test].reset_index(drop=True)
-        own_val_df = own_df[is_val & ~is_test].reset_index(drop=True)
-        own_train_df = own_df[~is_test & ~is_val].reset_index(drop=True)
-        test_sessions_used = sorted(own_test_df["session_id"].unique().tolist())
-        val_session_used = args.val_session
-        split_label = f"Held-out own webcam sessions ({', '.join(test_sessions_used)})"
-        is_optimistic = False
-        has_real_test = True
+    session_check = validate_session_availability(
+        own_df, val_session=args.val_session, test_session=args.test_session
+    )
+    can_promote = session_check["can_promote"]
+    output_targets = resolve_output_targets(can_promote)
+
+    if not can_promote:
+        print("\n" + "=" * 80, flush=True)
+        print(
+            "REFUSING TO REPLACE frontend/public/model/model.onnx, label_map.json, OR PUBLIC METRICS.",
+            flush=True,
+        )
+        print("Missing required session split(s):", flush=True)
+        for item in session_check["missing"]:
+            print(f"  - {item}", flush=True)
+        print(
+            f"Experiment run only -> writing outputs strictly to {output_targets['experiment_dir']}",
+            flush=True,
+        )
+        print(f"Metrics evaluation_mode will be marked: {output_targets['evaluation_mode']}", flush=True)
+        print("=" * 80 + "\n", flush=True)
+
+    train_sessions_used = session_check["train_sessions"]
+    val_session_used = session_check["val_session"]
+    test_sessions_used = session_check["test_sessions"]
+
+    own_train_df = (
+        own_df[own_df["session_id"].isin(train_sessions_used)].reset_index(drop=True)
+        if train_sessions_used
+        else pd.DataFrame(columns=own_df.columns)
+    )
+    own_val_df = (
+        own_df[own_df["session_id"] == val_session_used].reset_index(drop=True)
+        if val_session_used is not None
+        else pd.DataFrame(columns=own_df.columns)
+    )
+    own_test_df = (
+        own_df[own_df["session_id"].isin(test_sessions_used)].reset_index(drop=True)
+        if test_sessions_used
+        else pd.DataFrame(columns=own_df.columns)
+    )
 
     both_pub_df = pd.concat([base_df, ext_df], ignore_index=True)
     class_names = sorted(
         set(both_pub_df["label"].unique())
-        | set(own_train_df["label"].unique())
-        | set(own_val_df["label"].unique())
-        | set(own_test_df["label"].unique())
+        | set(own_df["label"].unique())
     )
     label_to_idx = {lbl: idx for idx, lbl in enumerate(class_names)}
 
-    X_val = own_val_df[FEATURE_COLS].to_numpy(dtype=np.float32)
-    y_val = own_val_df["label"].map(label_to_idx).to_numpy(dtype=np.int64)
-    X_test = own_test_df[FEATURE_COLS].to_numpy(dtype=np.float32)
-    y_test = own_test_df["label"].map(label_to_idx).to_numpy(dtype=np.int64)
+    if can_promote:
+        backup_existing_production_artifacts()
+        split_label = f"Held-out own webcam sessions ({', '.join(test_sessions_used)})"
+        is_optimistic = False
+        has_real_test = True
+        X_val = own_val_df[FEATURE_COLS].to_numpy(dtype=np.float32)
+        y_val = own_val_df["label"].map(label_to_idx).to_numpy(dtype=np.int64)
+        X_test = own_test_df[FEATURE_COLS].to_numpy(dtype=np.float32)
+        y_test = own_test_df["label"].map(label_to_idx).to_numpy(dtype=np.int64)
+    else:
+        split_label = "same-session split, optimistic, not a real held-out test"
+        is_optimistic = True
+        has_real_test = False
+        X_val = own_val_df[FEATURE_COLS].to_numpy(dtype=np.float32) if not own_val_df.empty else np.empty((0, TOTAL_FEATURE_SIZE), dtype=np.float32)
+        y_val = own_val_df["label"].map(label_to_idx).to_numpy(dtype=np.int64) if not own_val_df.empty else np.empty((0,), dtype=np.int64)
+        # No separate test* session exists: evaluate non-promotable experiment metrics on val* if available, else train*.
+        eval_df = own_test_df if not own_test_df.empty else (own_val_df if not own_val_df.empty else own_train_df)
+        X_test = eval_df[FEATURE_COLS].to_numpy(dtype=np.float32)
+        y_test = eval_df["label"].map(label_to_idx).to_numpy(dtype=np.int64)
 
     print(
-        f"\n[Split Summary] ({split_label}):\n"
+        f"\n[Split Summary] ({output_targets['evaluation_mode']}):\n"
         f"  classes        : {len(class_names)}\n"
-        f"  own_train      : {len(own_train_df)} rows\n"
-        f"  own_val        : {len(own_val_df)} rows ({val_session_used})\n"
-        f"  own_test       : {len(own_test_df)} rows ({test_sessions_used})\n"
+        f"  own_train      : {len(own_train_df)} rows ({train_sessions_used or 'none'})\n"
+        f"  own_val        : {len(own_val_df)} rows ({val_session_used or 'none'})\n"
+        f"  own_test       : {len(own_test_df)} rows ({test_sessions_used or 'none'})\n"
         f"  base filtered  : {len(base_df)} rows\n"
         f"  kaggle_prathum : {len(ext_df)} rows",
         flush=True,
     )
 
-    # Backup ONNX baseline
     backup_summary = evaluate_backup_onnx(
         BACKUP_DIR / "model.onnx",
         BACKUP_DIR / "label_map.json",
@@ -954,24 +1060,10 @@ def main() -> None:
         flush=True,
     )
 
-    # Combined training arrays for Step 1 baselines & Step 1-3 tuning
     X_both_tr, y_both_tr, own_both_mask, drop_both_mask = build_feature_arrays(
         both_pub_df, own_train_df, label_to_idx, drop_eligible_labels
     )
 
-    print("\n=== STEP 1: BASELINES (both + own_train) ===", flush=True)
-    sklearn_baselines = run_sklearn_baselines(
-        X_both_tr, y_both_tr, X_val, y_val, X_test, y_test, class_names, split_label
-    )
-    for bname, bres in sklearn_baselines.items():
-        print(
-            f"  {bname:24s}: val_acc={bres['val_accuracy']*100:.2f}%, "
-            f"val_macro_f1={bres['val_macro_f1']:.4f} | "
-            f"test ({split_label}) acc={bres['test_accuracy']*100:.2f}%",
-            flush=True,
-        )
-
-    print("\n=== STEP 1b: KERAS MLP ARCHITECTURE TUNING ON VALIDATION ===", flush=True)
     arch_candidates = [
         KerasArchConfig("baseline_128_64", (128, 64), (0.30, 0.20), 0.0, "balanced"),
         KerasArchConfig("mlp_192_96_smooth", (192, 96), (0.25, 0.15), 0.05, "sqrt_balanced"),
@@ -979,166 +1071,233 @@ def main() -> None:
         KerasArchConfig("mlp_256_128_none_w", (256, 128), (0.25, 0.15), 0.05, "none"),
         KerasArchConfig("mlp_256_128_64_smooth", (256, 128, 64), (0.25, 0.20, 0.10), 0.05, "sqrt_balanced"),
     ]
-    tuning_logs = []
-    baseline_keras_val = None
-    best_arch = arch_candidates[0]
-    best_arch_score = (-1.0, -1.0)
 
-    for cand in arch_candidates:
-        m, ep = train_single_logit_mlp(
-            X_both_tr,
-            y_both_tr,
-            own_both_mask,
-            drop_both_mask,
-            len(class_names),
-            cand,
-            own_weight=1.0,
-            use_mirror=False,
-            seed=SEED,
-            cache_tag=f"tune_{cand.name}_w1_m0_s{SEED}",
+    if val_session_used is not None and not own_val_df.empty:
+        print("\n=== STEP 1: BASELINES (both + own_train) ===", flush=True)
+        sklearn_baselines = run_sklearn_baselines(
+            X_both_tr, y_both_tr, X_val, y_val, X_test, y_test, class_names, split_label
         )
-        v_probs = logits_to_probs(m.predict(X_val, verbose=0), 1.0)
-        v_preds = np.argmax(v_probs, axis=1)
-        v_acc = float(accuracy_score(y_val, v_preds))
-        v_f1 = float(f1_score(y_val, v_preds, average="macro", zero_division=0))
-        rec = {
-            **asdict(cand),
-            "val_accuracy": round(v_acc, 4),
-            "val_macro_f1": round(v_f1, 4),
-            "epochs": ep,
-        }
-        if cand.name == "baseline_128_64":
-            t_probs = logits_to_probs(m.predict(X_test, verbose=0), 1.0)
-            t_preds = np.argmax(t_probs, axis=1)
-            rec["test_accuracy"] = round(float(accuracy_score(y_test, t_preds)), 4)
-            rec["test_macro_f1"] = round(float(f1_score(y_test, t_preds, average="macro", zero_division=0)), 4)
-            baseline_keras_val = rec
+        for bname, bres in sklearn_baselines.items():
+            print(
+                f"  {bname:24s}: val_acc={bres['val_accuracy']*100:.2f}%, "
+                f"val_macro_f1={bres['val_macro_f1']:.4f} | "
+                f"test ({split_label}) acc={bres['test_accuracy']*100:.2f}%",
+                flush=True,
+            )
 
-        tuning_logs.append(rec)
+        print("\n=== STEP 1b: KERAS MLP ARCHITECTURE TUNING ON VALIDATION ===", flush=True)
+        tuning_logs = []
+        baseline_keras_val = None
+        best_arch = arch_candidates[0]
+        best_arch_score = (-1.0, -1.0)
+
+        for cand in arch_candidates:
+            m, ep = train_single_logit_mlp(
+                X_both_tr,
+                y_both_tr,
+                own_both_mask,
+                drop_both_mask,
+                len(class_names),
+                cand,
+                own_weight=1.0,
+                use_mirror=False,
+                seed=SEED,
+                cache_tag=f"tune_{cand.name}_w1_m0_s{SEED}",
+            )
+            v_probs = logits_to_probs(m.predict(X_val, verbose=0), 1.0)
+            v_preds = np.argmax(v_probs, axis=1)
+            v_acc = float(accuracy_score(y_val, v_preds))
+            v_f1 = float(f1_score(y_val, v_preds, average="macro", zero_division=0))
+            rec = {
+                **asdict(cand),
+                "val_accuracy": round(v_acc, 4),
+                "val_macro_f1": round(v_f1, 4),
+                "epochs": ep,
+            }
+            if cand.name == "baseline_128_64":
+                t_probs = logits_to_probs(m.predict(X_test, verbose=0), 1.0)
+                t_preds = np.argmax(t_probs, axis=1)
+                rec["test_accuracy"] = round(float(accuracy_score(y_test, t_preds)), 4)
+                rec["test_macro_f1"] = round(float(f1_score(y_test, t_preds, average="macro", zero_division=0)), 4)
+                baseline_keras_val = rec
+
+            tuning_logs.append(rec)
+            print(
+                f"  {cand.name:24s}: val_acc={v_acc*100:.2f}%, val_macro_f1={v_f1:.4f} (epochs={ep})",
+                flush=True,
+            )
+            if (v_f1, v_acc) > best_arch_score:
+                best_arch_score = (v_f1, v_acc)
+                best_arch = cand
+
+        print(f"-> Chosen architecture on val: {best_arch.name} (val_macro_f1={best_arch_score[0]:.4f})", flush=True)
+
+        print("\n=== STEP 2: MIRROR AUGMENTATION TEST ON VALIDATION ===", flush=True)
+        mirror_results = {}
+        for mirror_flag in [False, True]:
+            m, ep = train_single_logit_mlp(
+                X_both_tr,
+                y_both_tr,
+                own_both_mask,
+                drop_both_mask,
+                len(class_names),
+                best_arch,
+                own_weight=1.0,
+                use_mirror=mirror_flag,
+                seed=SEED,
+                cache_tag=f"tune_{best_arch.name}_w1_m{int(mirror_flag)}_s{SEED}",
+            )
+            v_preds = np.argmax(m.predict(X_val, verbose=0), axis=1)
+            v_acc = float(accuracy_score(y_val, v_preds))
+            v_f1 = float(f1_score(y_val, v_preds, average="macro", zero_division=0))
+            mirror_results[str(mirror_flag)] = {"val_accuracy": round(v_acc, 4), "val_macro_f1": round(v_f1, 4)}
+            print(f"  mirror={str(mirror_flag):5s}: val_acc={v_acc*100:.2f}%, val_macro_f1={v_f1:.4f}", flush=True)
+
+        use_mirror = mirror_results["True"]["val_macro_f1"] > mirror_results["False"]["val_macro_f1"]
+        print(f"-> Keep left-right mirroring: {use_mirror}", flush=True)
+
+        print("\n=== STEP 3: OWN SAMPLE WEIGHT SELECTION ON VALIDATION ===", flush=True)
+        weight_results = {}
+        best_weight = 2.0
+        best_weight_score = (-1.0, -1.0)
+        for own_w in [1.0, 2.0, 3.0, 5.0]:
+            m, ep = train_single_logit_mlp(
+                X_both_tr,
+                y_both_tr,
+                own_both_mask,
+                drop_both_mask,
+                len(class_names),
+                best_arch,
+                own_weight=own_w,
+                use_mirror=use_mirror,
+                seed=SEED,
+                cache_tag=f"tune_{best_arch.name}_w{int(own_w)}_m{int(use_mirror)}_s{SEED}",
+            )
+            v_preds = np.argmax(m.predict(X_val, verbose=0), axis=1)
+            v_acc = float(accuracy_score(y_val, v_preds))
+            v_f1 = float(f1_score(y_val, v_preds, average="macro", zero_division=0))
+            weight_results[str(int(own_w))] = {"val_accuracy": round(v_acc, 4), "val_macro_f1": round(v_f1, 4)}
+            print(f"  own_weight={own_w:.0f}: val_acc={v_acc*100:.2f}%, val_macro_f1={v_f1:.4f}", flush=True)
+            if own_w >= 2.0 and (v_f1, v_acc) > best_weight_score:
+                best_weight_score = (v_f1, v_acc)
+                best_weight = own_w
+
+        print(f"-> Chosen own_weight on val (among 2, 3, 5): {best_weight:.0f}", flush=True)
+
+        print("\n=== STEP 4 & 5: ENSEMBLE ABLATION ON VALIDATION (a..d) ===", flush=True)
+        regimes = [
+            ("a_own_only", pd.DataFrame()),
+            ("b_base_plus_own", base_df),
+            ("c_kaggle_prathum_plus_own", ext_df),
+            ("d_both_plus_own", both_pub_df),
+        ]
+        ablation_reports: dict[str, dict] = {}
+        regime_models: dict[str, tf.keras.Model] = {}
+
+        for r_name, pub_part in regimes:
+            rep, ens_model = evaluate_regime_ensemble(
+                r_name,
+                pub_part,
+                own_train_df,
+                X_val,
+                y_val,
+                X_test,
+                y_test,
+                class_names,
+                label_to_idx,
+                drop_eligible_labels,
+                best_arch,
+                own_weight=best_weight,
+                use_mirror=use_mirror,
+                seeds=ENSEMBLE_SEEDS,
+                test_label=split_label,
+                is_optimistic=is_optimistic,
+            )
+            ablation_reports[r_name] = rep
+            regime_models[r_name] = ens_model
+            tm = rep["test_metrics"]
+            vm = rep["val_metrics"]
+            print(
+                f"  {r_name:26s} | val_acc={vm['accuracy']*100:.2f}% val_F1={vm['macro_f1']:.4f} | "
+                f"test ({split_label}): acc={tm['accuracy']*100:.2f}% macro_F1={tm['macro_f1']:.4f} | "
+                f"T={rep['temperature']:.3f}",
+                flush=True,
+            )
+
+        best_regime_name = max(
+            ablation_reports.keys(),
+            key=lambda k: (
+                ablation_reports[k]["val_metrics"]["macro_f1"],
+                ablation_reports[k]["val_metrics"]["accuracy"],
+            ),
+        )
+        winner_rep = ablation_reports[best_regime_name]
+        winner_model = regime_models[best_regime_name]
+        winner_test = winner_rep["test_metrics"]
+    else:
         print(
-            f"  {cand.name:24s}: val_acc={v_acc*100:.2f}%, val_macro_f1={v_f1:.4f} (epochs={ep})",
+            "[Experiment Notice] No separate val* session found: skipping validation-based architecture search, "
+            "mirror tuning, sample-weight selection, source selection, and temperature calibration.",
             flush=True,
         )
-        if (v_f1, v_acc) > best_arch_score:
-            best_arch_score = (v_f1, v_acc)
-            best_arch = cand
+        best_arch = arch_candidates[-1]
+        use_mirror = False
+        best_weight = 2.0
+        tuning_logs = []
+        mirror_results = {}
+        weight_results = {}
+        baseline_keras_val = None
+        sklearn_baselines = {}
+        best_regime_name = "d_both_plus_own" if not both_pub_df.empty else "a_own_only"
+        seed_models = []
+        epochs_list = []
+        test_logits_list = []
+        for seed in ENSEMBLE_SEEDS:
+            m, ep = train_single_logit_mlp(
+                X_both_tr,
+                y_both_tr,
+                own_both_mask,
+                drop_both_mask,
+                num_classes=len(class_names),
+                arch=best_arch,
+                own_weight=best_weight,
+                use_mirror=use_mirror,
+                seed=seed,
+                cache_tag=f"exp_{best_regime_name}_{best_arch.name}_w{int(best_weight)}_s{seed}",
+            )
+            seed_models.append(m)
+            epochs_list.append(ep)
+            test_logits_list.append(m.predict(X_test, verbose=0))
 
-    print(f"-> Chosen architecture on val: {best_arch.name} (val_macro_f1={best_arch_score[0]:.4f})", flush=True)
-
-    print("\n=== STEP 2: MIRROR AUGMENTATION TEST ON VALIDATION ===", flush=True)
-    mirror_results = {}
-    for mirror_flag in [False, True]:
-        m, ep = train_single_logit_mlp(
-            X_both_tr,
-            y_both_tr,
-            own_both_mask,
-            drop_both_mask,
-            len(class_names),
-            best_arch,
-            own_weight=1.0,
-            use_mirror=mirror_flag,
-            seed=SEED,
-            cache_tag=f"tune_{best_arch.name}_w1_m{int(mirror_flag)}_s{SEED}",
-        )
-        v_preds = np.argmax(m.predict(X_val, verbose=0), axis=1)
-        v_acc = float(accuracy_score(y_val, v_preds))
-        v_f1 = float(f1_score(y_val, v_preds, average="macro", zero_division=0))
-        mirror_results[str(mirror_flag)] = {"val_accuracy": round(v_acc, 4), "val_macro_f1": round(v_f1, 4)}
-        print(f"  mirror={str(mirror_flag):5s}: val_acc={v_acc*100:.2f}%, val_macro_f1={v_f1:.4f}", flush=True)
-
-    use_mirror = mirror_results["True"]["val_macro_f1"] > mirror_results["False"]["val_macro_f1"]
-    print(f"-> Keep left-right mirroring: {use_mirror}", flush=True)
-
-    print("\n=== STEP 3: OWN SAMPLE WEIGHT SELECTION ON VALIDATION ===", flush=True)
-    weight_results = {}
-    best_weight = 1.0
-    best_weight_score = (-1.0, -1.0)
-    for own_w in [1.0, 2.0, 3.0, 5.0]:
-        m, ep = train_single_logit_mlp(
-            X_both_tr,
-            y_both_tr,
-            own_both_mask,
-            drop_both_mask,
-            len(class_names),
-            best_arch,
-            own_weight=own_w,
-            use_mirror=use_mirror,
-            seed=SEED,
-            cache_tag=f"tune_{best_arch.name}_w{int(own_w)}_m{int(use_mirror)}_s{SEED}",
-        )
-        v_preds = np.argmax(m.predict(X_val, verbose=0), axis=1)
-        v_acc = float(accuracy_score(y_val, v_preds))
-        v_f1 = float(f1_score(y_val, v_preds, average="macro", zero_division=0))
-        weight_results[str(int(own_w))] = {"val_accuracy": round(v_acc, 4), "val_macro_f1": round(v_f1, 4)}
-        print(f"  own_weight={own_w:.0f}: val_acc={v_acc*100:.2f}%, val_macro_f1={v_f1:.4f}", flush=True)
-        # Step 3 specifies trying {2, 3, 5}; select best strictly among {2, 3, 5} (or 1 if clearly better; require >=1.0).
-        if own_w >= 2.0 and (v_f1, v_acc) > best_weight_score:
-            best_weight_score = (v_f1, v_acc)
-            best_weight = own_w
-
-    print(f"-> Chosen own_weight on val (among 2, 3, 5): {best_weight:.0f}", flush=True)
-
-    print("\n=== STEP 4 & 5: 5-SEED CALIBRATED ENSEMBLE ABLATION (a..d) ===", flush=True)
-    regimes = [
-        ("a_own_only", pd.DataFrame()),
-        ("b_base_plus_own", base_df),
-        ("c_kaggle_prathum_plus_own", ext_df),
-        ("d_both_plus_own", both_pub_df),
-    ]
-    ablation_reports: dict[str, dict] = {}
-    regime_models: dict[str, tf.keras.Model] = {}
-
-    for r_name, pub_part in regimes:
-        rep, ens_model = evaluate_regime_ensemble(
-            r_name,
-            pub_part,
-            own_train_df,
-            X_val,
-            y_val,
-            X_test,
+        avg_test_logits = np.mean(test_logits_list, axis=0)
+        uncal_test_probs = logits_to_probs(avg_test_logits, 1.0)
+        winner_model = build_calibrated_keras_ensemble(seed_models, 1.0, len(class_names))
+        winner_test = evaluate_probs(
+            uncal_test_probs,
             y_test,
             class_names,
-            label_to_idx,
-            drop_eligible_labels,
-            best_arch,
-            own_weight=best_weight,
-            use_mirror=use_mirror,
-            seeds=ENSEMBLE_SEEDS,
-            test_label=split_label,
-            is_optimistic=is_optimistic,
+            label=split_label,
+            is_optimistic=True,
         )
-        ablation_reports[r_name] = rep
-        regime_models[r_name] = ens_model
-        tm = rep["test_metrics"]
-        vm = rep["val_metrics"]
-        print(
-            f"  {r_name:26s} | val_acc={vm['accuracy']*100:.2f}% val_F1={vm['macro_f1']:.4f} | "
-            f"test ({split_label}): acc={tm['accuracy']*100:.2f}% macro_F1={tm['macro_f1']:.4f} | "
-            f"T={rep['temperature']:.3f} | NONE->letter={tm['none_to_letter']['count']}/{tm['none_to_letter']['total_none']} | "
-            f"letter->NONE={tm['letter_to_none']['count']}/{tm['letter_to_none']['total_letters']}",
-            flush=True,
-        )
+        winner_rep = {
+            "train_samples_raw": int(len(X_both_tr)),
+            "mean_epochs_trained": round(float(np.mean(epochs_list)), 1),
+            "temperature": 1.0,
+            "suggested_stability_threshold": 0.8,
+            "val_uncalibrated_conf_correct": None,
+            "val_uncalibrated_conf_wrong": None,
+            "val_metrics": {
+                "accuracy": None,
+                "macro_f1": None,
+                "mean_confidence_correct": None,
+                "mean_confidence_wrong": None,
+            },
+            "val_threshold_curve": [],
+            "test_metrics": winner_test,
+        }
+        ablation_reports = {best_regime_name: winner_rep}
 
-    best_regime_name = max(
-        ablation_reports.keys(),
-        key=lambda k: (
-            ablation_reports[k]["val_metrics"]["macro_f1"],
-            ablation_reports[k]["val_metrics"]["accuracy"],
-        ),
-    )
-    winner_rep = ablation_reports[best_regime_name]
-    winner_model = regime_models[best_regime_name]
-    winner_test = winner_rep["test_metrics"]
-
-    print(
-        f"\n-> Winning regime selected on validation: {best_regime_name} "
-        f"(val_macro_f1={winner_rep['val_metrics']['macro_f1']:.4f}, "
-        f"test [{split_label}]={winner_test['accuracy']*100:.2f}%)",
-        flush=True,
-    )
-
-    # Save Keras + export ONNX to staging dir first and verify parity < 1e-5
-    staging_dir = MODELS_DIR / "stage3_candidate"
+    staging_dir = output_targets["staging_dir"]
     label_map = {str(idx): lbl for idx, lbl in enumerate(class_names)}
     candidate_onnx_path, onnx_max_diff = export_with_onnx(
         winner_model,
@@ -1147,42 +1306,46 @@ def main() -> None:
         tolerance=ONNX_PARITY_TOLERANCE,
     )
 
-    # Evaluate exported ONNX directly on full X_test
     import onnxruntime as ort
 
     cand_sess = ort.InferenceSession(str(candidate_onnx_path), providers=["CPUExecutionProvider"])
     cand_probs = cand_sess.run(None, {cand_sess.get_inputs()[0].name: X_test.astype(np.float32)})[0]
     cand_onnx_acc = float(accuracy_score(y_test, np.argmax(cand_probs, axis=1)))
     old_acc = float(backup_summary["accuracy"])
-    replaced_frontend_onnx = cand_onnx_acc > old_acc and onnx_max_diff < ONNX_PARITY_TOLERANCE
+    replaced_frontend_onnx = False
 
-    print(
-        f"\n[ONNX Replacement Check] old={old_acc*100:.2f}% vs new={cand_onnx_acc*100:.2f}%, "
-        f"onnx_max_diff={onnx_max_diff:.2e} -> replace_frontend={replaced_frontend_onnx}",
-        flush=True,
-    )
+    if output_targets["allow_replace_frontend_model"]:
+        replaced_frontend_onnx = cand_onnx_acc > old_acc and onnx_max_diff < ONNX_PARITY_TOLERANCE
+        print(
+            f"\n[ONNX Replacement Check] old={old_acc*100:.2f}% vs new={cand_onnx_acc*100:.2f}%, "
+            f"onnx_max_diff={onnx_max_diff:.2e} -> replace_frontend={replaced_frontend_onnx}",
+            flush=True,
+        )
+        winner_model.save(MODELS_DIR / "static_mlp.keras")
+        (MODELS_DIR / "label_map.json").write_text(json.dumps(label_map, indent=2), encoding="utf-8")
 
-    winner_model.save(MODELS_DIR / "static_mlp.keras")
-    (MODELS_DIR / "label_map.json").write_text(json.dumps(label_map, indent=2), encoding="utf-8")
-
-    if replaced_frontend_onnx:
-        FRONTEND_MODEL_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(candidate_onnx_path, FRONTEND_MODEL_DIR / "model.onnx")
-        shutil.copy2(MODELS_DIR / "label_map.json", FRONTEND_MODEL_DIR / "label_map.json")
-        print(f"Updated {FRONTEND_MODEL_DIR / 'model.onnx'} and label_map.json", flush=True)
+        if replaced_frontend_onnx:
+            FRONTEND_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(candidate_onnx_path, FRONTEND_MODEL_DIR / "model.onnx")
+            shutil.copy2(MODELS_DIR / "label_map.json", FRONTEND_MODEL_DIR / "label_map.json")
+            print(f"Updated {FRONTEND_MODEL_DIR / 'model.onnx'} and label_map.json", flush=True)
+        else:
+            print("Kept previous frontend/public/model/model.onnx (did not beat backup or parity check failed).", flush=True)
     else:
-        print("Kept previous frontend/public/model/model.onnx (did not beat backup or parity check failed).", flush=True)
+        print(
+            "\n[ONNX Replacement Refused] Missing required session split(s); "
+            "frontend/public/model/model.onnx, label_map.json, and public metrics were left untouched.",
+            flush=True,
+        )
 
-    # Public-only grouped benchmark for reference card in Dashboard
+    # Separate public-only grouped baseline benchmark (not the deployed model)
     public_grouped_summary = compute_public_grouped_benchmark(both_pub_df)
 
-    # Save confusion matrix and copy figures + metrics.json to frontend/public/reports/
+    figures_dir: Path = output_targets["figures_dir"]
+    figures_dir.mkdir(parents=True, exist_ok=True)
     cm_arr = np.array(winner_test["confusion_matrix"], dtype=np.int64)
-    cm_title = (
-        f"Static Letters Confusion Matrix ({best_regime_name}) - "
-        f"{split_label}"
-    )
-    save_confusion_matrix(cm_arr, class_names, FIG_DIR / "confusion_matrix.png", title=cm_title)
+    cm_title = f"Static Letters Confusion Matrix ({best_regime_name}) - {split_label}"
+    save_confusion_matrix(cm_arr, class_names, figures_dir / "confusion_matrix.png", title=cm_title)
 
     pub_counts = both_pub_df["label"].value_counts().to_dict()
     base_counts = base_df["label"].value_counts().to_dict()
@@ -1199,12 +1362,15 @@ def main() -> None:
     }
 
     metrics = {
+        "evaluation_mode": output_targets["evaluation_mode"],
         "evaluation_status": split_label,
         "evaluation_label": split_label,
         "has_own_webcam_test": has_real_test,
         "is_optimistic": is_optimistic,
+        "missing_required_sessions": session_check["missing"],
         "split_details": {
-            "mode": "demo_contiguous_70_15_15" if args.demo_contiguous_split else "held_out_sessions",
+            "mode": output_targets["evaluation_mode"],
+            "train_sessions": train_sessions_used,
             "val_session": val_session_used,
             "test_sessions": test_sessions_used,
             "label": split_label,
@@ -1282,14 +1448,20 @@ def main() -> None:
             "previous_onnx_test_accuracy": backup_summary["accuracy"],
         },
         "models": {
-            "random_forest": {
-                "accuracy": sklearn_baselines["random_forest"]["test_accuracy"],
-                "macro_f1": sklearn_baselines["random_forest"]["test_macro_f1"],
-            },
-            "hist_gradient_boosting": {
-                "accuracy": sklearn_baselines["hist_gradient_boosting"]["test_accuracy"],
-                "macro_f1": sklearn_baselines["hist_gradient_boosting"]["test_macro_f1"],
-            },
+            **(
+                {
+                    "random_forest": {
+                        "accuracy": sklearn_baselines["random_forest"]["test_accuracy"],
+                        "macro_f1": sklearn_baselines["random_forest"]["test_macro_f1"],
+                    },
+                    "hist_gradient_boosting": {
+                        "accuracy": sklearn_baselines["hist_gradient_boosting"]["test_accuracy"],
+                        "macro_f1": sklearn_baselines["hist_gradient_boosting"]["test_macro_f1"],
+                    },
+                }
+                if sklearn_baselines
+                else {}
+            ),
             "keras_mlp": {
                 "accuracy": winner_test["accuracy"],
                 "macro_f1": winner_test["macro_f1"],
@@ -1314,16 +1486,22 @@ def main() -> None:
         "top_confused_pairs": winner_test["top_confused_pairs"],
     }
 
-    (REPORTS_DIR / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    FRONTEND_REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    FRONTEND_FIG_DIR.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REPORTS_DIR / "metrics.json", FRONTEND_REPORTS_DIR / "metrics.json")
-    for png in FIG_DIR.glob("*.png"):
-        if png.name == "contact_kaggle_prathum.png":
-            continue
-        shutil.copy2(png, FRONTEND_FIG_DIR / png.name)
+    metrics_path: Path = output_targets["metrics_path"]
+    metrics_path.parent.mkdir(parents=True, exist_ok=True)
+    metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
-    print(f"\nSaved reports to {REPORTS_DIR / 'metrics.json'} and {FRONTEND_REPORTS_DIR}", flush=True)
+    if output_targets["copy_to_frontend_reports"]:
+        FRONTEND_REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        FRONTEND_FIG_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(metrics_path, FRONTEND_REPORTS_DIR / "metrics.json")
+        for png in figures_dir.glob("*.png"):
+            if png.name == "contact_kaggle_prathum.png":
+                continue
+            shutil.copy2(png, FRONTEND_FIG_DIR / png.name)
+        print(f"\nSaved production reports to {metrics_path} and {FRONTEND_REPORTS_DIR}", flush=True)
+    else:
+        print(f"\nSaved experiment-only reports to {metrics_path} (public reports untouched).", flush=True)
+
     sorted_classes = sorted(winner_test["per_class"].items(), key=lambda kv: (kv[1]["f1"], kv[0]))
     print("Weakest 5 classes:", [(k, v["f1"]) for k, v in sorted_classes[:5]], flush=True)
 

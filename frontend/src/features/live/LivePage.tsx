@@ -11,6 +11,7 @@ import { PredictionPanel } from './components/PredictionPanel'
 import { SentenceBar } from './components/SentenceBar'
 import { SettingsDrawer } from './components/SettingsDrawer'
 import { WebcamView } from './components/WebcamView'
+import { DEV_TOOLS, ENABLE_WORDS } from '../../config/flags'
 import { Button, Chip, Panel, Tabs, Tooltip } from '../../components/ui'
 import {
   classifyFeatures,
@@ -39,11 +40,14 @@ import { PredictionSmoother, type StablePrediction } from '../../lib/smoothing'
 import type { WordClassifierMetadata } from '../../lib/wordClassifier'
 import { WordCommitController } from '../../lib/wordCommit'
 
-const WordPredictionPanel = lazy(() =>
-  import('./components/WordPredictionPanel').then((m) => ({
-    default: m.WordPredictionPanel,
-  }))
-)
+const WordPredictionPanel =
+  import.meta.env.VITE_ENABLE_WORDS === 'true' && ENABLE_WORDS
+    ? lazy(() =>
+        import('./components/WordPredictionPanel').then((m) => ({
+          default: m.WordPredictionPanel,
+        }))
+      )
+    : null
 
 const FIRST_LOAD_CACHE_KEY = 'signsetu.assetsCached.v1'
 
@@ -228,7 +232,13 @@ export function LivePage() {
   }, [modelStatus, trackerStatus])
 
   useEffect(() => {
-    if (mode !== 'words' || wordModelReadyRef.current || wordModelUnavailableRef.current) {
+    if (
+      import.meta.env.VITE_ENABLE_WORDS !== 'true' ||
+      !ENABLE_WORDS ||
+      mode !== 'words' ||
+      wordModelReadyRef.current ||
+      wordModelUnavailableRef.current
+    ) {
       return
     }
     let mounted = true
@@ -407,7 +417,13 @@ export function LivePage() {
 
   const handleLandmarks = useCallback(
     (landmarks: NormalizedLandmark[][], detected: number) => {
-      if (modeRef.current !== 'words' || wordModelUnavailableRef.current) return
+      if (
+        !ENABLE_WORDS ||
+        modeRef.current !== 'words' ||
+        wordModelUnavailableRef.current
+      ) {
+        return
+      }
       if (displayedHandsRef.current !== detected) {
         displayedHandsRef.current = detected
         setHandsDetected(detected)
@@ -550,36 +566,42 @@ export function LivePage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Tabs<'letters' | 'words'>
-            label="Recognition mode"
-            value={mode}
-            onChange={(nextMode) => setMode(nextMode)}
-            items={[
-              { id: 'letters', label: 'Letters' },
-              { id: 'words', label: 'Words' },
-            ]}
-          />
-          <Tooltip
-            align="end"
-            content={
-              settings.showDebug
-                ? 'Hide diagnostic readout'
-                : 'Show diagnostic readout'
-            }
-          >
-            <Button
-              size="sm"
-              variant="secondary"
-              active={settings.showDebug}
-              onClick={handleToggleDebug}
-              aria-pressed={settings.showDebug}
-              icon={<Bug size={15} weight="regular" />}
-            >
-              Debug
-            </Button>
-          </Tooltip>
-        </div>
+        {(ENABLE_WORDS || DEV_TOOLS) && (
+          <div className="flex flex-wrap items-center gap-3">
+            {ENABLE_WORDS && (
+              <Tabs<'letters' | 'words'>
+                label="Recognition mode"
+                value={mode}
+                onChange={(nextMode) => setMode(nextMode)}
+                items={[
+                  { id: 'letters', label: 'Letters' },
+                  { id: 'words', label: 'Words' },
+                ]}
+              />
+            )}
+            {DEV_TOOLS && (
+              <Tooltip
+                align="end"
+                content={
+                  settings.showDebug
+                    ? 'Hide diagnostic readout'
+                    : 'Show diagnostic readout'
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  active={settings.showDebug}
+                  onClick={handleToggleDebug}
+                  aria-pressed={settings.showDebug}
+                  icon={<Bug size={15} weight="regular" />}
+                >
+                  Debug
+                </Button>
+              </Tooltip>
+            )}
+          </div>
+        )}
       </section>
 
       {!onboardingDismissed && (
@@ -618,7 +640,7 @@ export function LivePage() {
           />
         </div>
         <div className="lg:col-span-5">
-          {mode === 'letters' ? (
+          {!ENABLE_WORDS || mode === 'letters' || !WordPredictionPanel ? (
             <PredictionPanel
               modelStatus={modelStatus}
               modelError={modelError}
@@ -632,7 +654,7 @@ export function LivePage() {
               lockedLabel={lockedLabel}
               threshold={settings.letterConfidenceThreshold}
               onThresholdChange={handleLetterThresholdChange}
-              showDebug={settings.showDebug}
+              showDebug={DEV_TOOLS && settings.showDebug}
               inferenceMs={inferenceMs}
               featureLength={featureLength}
               smootherCount={smootherCount}
@@ -641,7 +663,7 @@ export function LivePage() {
             <Suspense
               fallback={
                 <Panel surface="paper" className="flex h-full items-center justify-center p-6">
-                  <p className="text-sm text-[var(--muted)]">Loading Words mode...</p>
+                  <p className="text-sm text-[var(--muted)]">Loading...</p>
                 </Panel>
               }
             >
@@ -660,7 +682,7 @@ export function LivePage() {
                 idleLabel={IDLE_WORD_LABEL}
                 threshold={settings.wordConfidenceThreshold}
                 onThresholdChange={handleWordThresholdChange}
-                showDebug={settings.showDebug}
+                showDebug={DEV_TOOLS && settings.showDebug}
                 inferenceMs={wordInferenceMs}
               />
             </Suspense>

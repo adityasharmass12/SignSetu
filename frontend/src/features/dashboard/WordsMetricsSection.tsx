@@ -100,7 +100,7 @@ export function WordsMetricsSection({ metrics }: WordsMetricsSectionProps) {
 
         <div className="py-4 sm:px-5">
           <p className="text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
-            Model comparison
+            Model comparison ({metrics.has_held_out_test ? 'held-out test' : 'validation split'})
           </p>
           <p className="mt-2 font-mono text-sm tabular-nums text-[var(--ink)]">
             1D-CNN:{' '}

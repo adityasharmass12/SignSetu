@@ -43,6 +43,7 @@ import {
   loadFigures,
   loadSequenceMetrics,
   loadStats,
+  resolveSplitEvaluation,
   type FigureItem,
   type MetricsData,
   type SequenceMetricsData,
@@ -280,24 +281,18 @@ export function DashboardPage() {
   const hgbAcc = data.models?.hist_gradient_boosting?.accuracy
   const skAcc = data.models?.sklearn_mlp?.accuracy
 
+  const splitEval = resolveSplitEvaluation(data)
+
   const isSameSessionDemo =
-    data.evaluation_status ===
-      'same-session contiguous split, optimistic, not a real held-out test' ||
-    Boolean(data.is_optimistic && data.own_metrics)
+    source === 'static' &&
+    !splitEval.hasHeldOutTest &&
+    Boolean(data.own_metrics)
 
-  const hasBothEvals = Boolean(data.public_metrics && data.own_metrics)
   const isPublicOnly =
+    source === 'static' &&
+    !splitEval.hasHeldOutTest &&
     !isSameSessionDemo &&
-    (data.has_own_webcam_test === false ||
-      (Boolean(data.public_metrics) && !data.own_metrics))
-
-  const testSetLabel = data.own_metrics?.label
-    ? data.own_metrics.label
-    : data.public_metrics?.label
-      ? data.public_metrics.label
-      : data.has_own_webcam_test
-        ? 'Held-out own webcam sessions'
-        : 'Public images grouped split (optimistic)'
+    (data.has_own_webcam_test === false || !data.own_metrics)
 
   const meanCorrect =
     data.models.keras_mlp?.mean_confidence_correct ??
@@ -310,18 +305,10 @@ export function DashboardPage() {
 
   const ownSampleCount = data.own_samples_total ?? 0
   const hasOwnSamples = sampleChartData.some((d) => d.ownCount > 0)
-  const accuracyValue =
-    data.models.keras_mlp?.accuracy ??
-    data.own_metrics?.accuracy ??
-    data.public_metrics?.accuracy
-  const macroF1Values = Object.values(data.per_class).map((metric) => metric.f1)
-  const macroF1 = macroF1Values.length
-    ? macroF1Values.reduce((sum, value) => sum + value, 0) /
-      macroF1Values.length
-    : 0
-  const hasEvaluationMetrics = source === 'static'
-  const metricsAreOptimistic =
-    isSameSessionDemo || isPublicOnly || Boolean(data.is_optimistic)
+  const accuracyValue = splitEval.primaryAccuracy
+  const macroF1 = splitEval.primaryMacroF1 ?? 0
+  const hasEvaluationMetrics = source === 'static' && splitEval.primaryMacroF1 !== undefined
+  const metricsAreOptimistic = splitEval.isOptimistic
 
   const datasetSourceRows = data.samples_per_class
     ? [
@@ -349,9 +336,6 @@ export function DashboardPage() {
 
   const f1ChartHeight = Math.max(320, f1ChartData.length * 26 + 48)
   const classCount = data.classes?.length ?? Object.keys(data.per_class).length
-  const optimisticHeadlineNote =
-    data.evaluation_label ??
-    'Same-session contiguous split, optimistic, not a real held-out test'
 
   return (
     <div className="space-y-10">
@@ -378,59 +362,29 @@ export function DashboardPage() {
           className="border-y border-[var(--accent)] bg-[var(--paper-2)] px-4 py-3 text-sm leading-relaxed text-[var(--ink)]"
         >
           <strong className="font-semibold">
-            Same-session contiguous split, optimistic, not a real held-out test:
+            {splitEval.primarySplitLabel}:
           </strong>{' '}
-          Evaluation blocks come from the end of a single session (
-          <code className="font-mono text-xs">train_s1</code>). Record separate{' '}
-          <code className="font-mono text-xs">val_s1</code> and{' '}
-          <code className="font-mono text-xs">test_*</code> sessions for an
-          independent held-out accuracy measurement.
+          No session starting with <code className="font-mono text-xs">test</code>{' '}
+          is present in <code className="font-mono text-xs">metrics.json</code>
+          {splitEval.testSessions.length > 0
+            ? ` (${splitEval.testSessions.join(', ')})`
+            : ''}
+          . Record separate <code className="font-mono text-xs">val_s1</code>{' '}
+          and <code className="font-mono text-xs">test_*</code> sessions for a
+          real held-out accuracy measurement.
         </div>
       )}
 
-      {isPublicOnly &&
-        (state.source !== 'api' ||
-          data.has_own_webcam_test === false ||
-          !data.own_metrics) && (
-          <div
-            role="status"
-            className="border-y border-[var(--accent)] bg-[var(--paper-2)] px-4 py-3 text-sm leading-relaxed text-[var(--ink)]"
-          >
-            <strong className="font-semibold">Optimistic public-only metrics:</strong>{' '}
-            No held-out own webcam recordings were included in this evaluation. Numbers reflect a grouped split of the public ISL image dataset only.
-          </div>
-        )}
-
-      {hasBothEvals && data.public_metrics && data.own_metrics && (
-        <section
-          aria-label="Evaluation split breakdown"
-          className="grid grid-cols-1 border-y border-[var(--line)] divide-y divide-[var(--line)] md:grid-cols-2 md:divide-y-0 md:divide-x"
+      {isPublicOnly && (
+        <div
+          role="status"
+          className="border-y border-[var(--accent)] bg-[var(--paper-2)] px-4 py-3 text-sm leading-relaxed text-[var(--ink)]"
         >
-          <div className="space-y-1 py-4 md:pr-6">
-            <span className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--muted)]">
-              Public images evaluation (optimistic)
-            </span>
-            <p className="font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
-              {(data.public_metrics.accuracy * 100).toFixed(2)}%
-            </p>
-            <p className="text-xs text-[var(--ink-2)]">
-              {data.public_metrics.label ?? 'Public dataset split'} ({data.public_metrics.test_samples} samples)
-            </p>
-          </div>
-          <div className="space-y-1 py-4 md:pl-6">
-            <span className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--accent)]">
-              {isSameSessionDemo
-                ? 'Same-session contiguous split (optimistic)'
-                : 'Own webcam held-out evaluation'}
-            </span>
-            <p className="font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
-              {(data.own_metrics.accuracy * 100).toFixed(2)}%
-            </p>
-            <p className="text-xs text-[var(--ink-2)]">
-              {data.own_metrics.label ?? 'Held-out webcam sessions'} ({data.own_metrics.test_samples} samples)
-            </p>
-          </div>
-        </section>
+          <strong className="font-semibold">
+            {splitEval.primarySplitLabel}:
+          </strong>{' '}
+          No held-out own webcam recordings were included in this evaluation.
+        </div>
       )}
 
       {/* 1. Headline row of numbers (ruled editorial band) */}
@@ -441,7 +395,7 @@ export function DashboardPage() {
         <div className="flex flex-col justify-between py-6 lg:col-span-4 lg:pr-6">
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--muted)]">
-              Overall accuracy
+              {splitEval.hasHeldOutTest ? 'Held-out accuracy' : 'Overall accuracy'}
             </p>
             <p className="mt-2 font-mono text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--accent)]">
               {accuracyValue !== undefined ? (
@@ -462,16 +416,19 @@ export function DashboardPage() {
             >
               {accuracyValue === undefined
                 ? 'Not provided by live stats API'
-                : metricsAreOptimistic
-                  ? optimisticHeadlineNote
-                  : testSetLabel}
+                : `Split: ${splitEval.primarySplitLabel}`}
             </p>
+            {splitEval.splitMode && accuracyValue !== undefined && (
+              <p className="mt-0.5 font-mono text-[11px] text-[var(--muted)]">
+                Mode: {splitEval.splitMode}
+              </p>
+            )}
           </div>
 
           {(rfAcc !== undefined || hgbAcc !== undefined || skAcc !== undefined) && (
             <p className="mt-4 border-t border-[var(--line)] pt-2.5 font-mono text-xs tabular-nums text-[var(--muted)]">
-              Baselines: RF {rfAcc !== undefined ? `${(rfAcc * 100).toFixed(1)}%` : '--'}{' '}
-              |{' '}
+              Baselines ({splitEval.baselineSplitLabel}): RF{' '}
+              {rfAcc !== undefined ? `${(rfAcc * 100).toFixed(1)}%` : '--'} |{' '}
               {hgbAcc !== undefined
                 ? `HGB ${(hgbAcc * 100).toFixed(1)}%`
                 : `MLP ${skAcc !== undefined ? `${(skAcc * 100).toFixed(1)}%` : '--'}`}
@@ -485,7 +442,7 @@ export function DashboardPage() {
               Macro F1
             </p>
             <p className="mt-2 font-mono text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-[var(--ink)]">
-              {hasEvaluationMetrics && macroF1Values.length > 0 ? (
+              {hasEvaluationMetrics ? (
                 <AnimatedMetric
                   value={macroF1 * 100}
                   format={(number) => `${number.toFixed(2)}%`}
@@ -496,14 +453,14 @@ export function DashboardPage() {
             </p>
             <p className="mt-2.5 text-xs text-[var(--ink-2)]">
               {hasEvaluationMetrics
-                ? 'Unweighted mean across classes'
+                ? `Mean across classes (${splitEval.primarySplitLabel})`
                 : 'Not provided by live stats API'}
             </p>
           </div>
 
           {hasEvaluationMetrics && (
             <p className="mt-4 border-t border-[var(--line)] pt-2.5 font-mono text-xs tabular-nums text-[var(--muted)]">
-              Test samples: {data.test_samples.toLocaleString()}
+              Test samples: {splitEval.primaryTestSamples.toLocaleString()}
             </p>
           )}
         </div>
@@ -1009,6 +966,67 @@ export function DashboardPage() {
           )}
         </div>
       </section>
+
+      {/* Secondary benchmark: separate public-only baseline (not the deployed model) */}
+      {data.public_metrics && (
+        <section
+          aria-label="Secondary public images baseline"
+          className="space-y-4 border-t border-[var(--line)] pt-8"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.05em] text-[var(--muted)]">
+                Secondary reference benchmark
+              </p>
+              <h2 className="font-display mt-1 text-xl font-semibold tracking-[-0.015em] text-[var(--ink)]">
+                Public images baseline (not the deployed model)
+              </h2>
+              <p className="mt-1 max-w-3xl text-sm text-[var(--ink-2)]">
+                This figure measures a separate 1-seed baseline trained only on grouped public dataset images (`base` + `kaggle_prathum`) across 26 classes. It is not the deployed browser model.
+              </p>
+            </div>
+            <Chip tone="neutral">Not deployed model</Chip>
+          </div>
+
+          <dl className="grid grid-cols-1 border-y border-[var(--line)] divide-y divide-[var(--line)] sm:grid-cols-3 sm:divide-y-0 sm:divide-x">
+            <div className="py-4 sm:pr-5">
+              <dt className="font-mono text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
+                Grouped public baseline accuracy
+              </dt>
+              <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+                {(data.public_metrics.accuracy * 100).toFixed(2)}%
+              </dd>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                Split: {data.public_metrics.label ?? 'Public dataset grouped split'}
+              </p>
+            </div>
+            <div className="py-4 sm:px-5">
+              <dt className="font-mono text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
+                Baseline macro F1
+              </dt>
+              <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+                {data.public_metrics.macro_f1 !== undefined
+                  ? `${(data.public_metrics.macro_f1 * 100).toFixed(2)}%`
+                  : '--'}
+              </dd>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                1-seed baseline_128_64 (public only)
+              </p>
+            </div>
+            <div className="py-4 sm:pl-5">
+              <dt className="font-mono text-xs uppercase tracking-[0.04em] text-[var(--muted)]">
+                Grouped test samples
+              </dt>
+              <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+                {data.public_metrics.test_samples.toLocaleString()}
+              </dd>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                Near-duplicate folds grouped by landmarks
+              </p>
+            </div>
+          </dl>
+        </section>
+      )}
 
       {/* 6. Figures Gallery */}
       <section

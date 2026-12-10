@@ -1,3 +1,4 @@
+import { DEV_TOOLS, ENABLE_WORDS } from '../../../config/flags'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../lib/settings'
 import { Button, Modal, Slider, Toggle } from '../../../components/ui'
 
@@ -51,14 +52,16 @@ export function SettingsDrawer({
                 formatValue={(value) => `${value} ms`}
                 onChange={(value) => update('letterHoldMs', value)}
               />
-              <Slider
-                label="Word confidence threshold"
-                min={0.5}
-                max={0.95}
-                step={0.05}
-                value={settings.wordConfidenceThreshold}
-                onChange={(value) => update('wordConfidenceThreshold', value)}
-              />
+              {ENABLE_WORDS && (
+                <Slider
+                  label="Word confidence threshold"
+                  min={0.5}
+                  max={0.95}
+                  step={0.05}
+                  value={settings.wordConfidenceThreshold}
+                  onChange={(value) => update('wordConfidenceThreshold', value)}
+                />
+              )}
             </div>
           </div>
 
@@ -72,7 +75,9 @@ export function SettingsDrawer({
                   ['Mirror webcam view', 'mirrorView'],
                   ['Show hand landmarks', 'showLandmarks'],
                   ['Enable speech synthesis', 'voiceEnabled'],
-                  ['Show debug metrics', 'showDebug'],
+                  ...(DEV_TOOLS
+                    ? ([['Show debug metrics', 'showDebug']] as const)
+                    : []),
                 ] as const
               ).map(([label, key]) => (
                 <div

@@ -28,9 +28,17 @@ export async function loadLabelMap(): Promise<string[]> {
 
 export interface EvalSummary {
   accuracy: number
+  macro_f1?: number
   test_samples: number
   mean_confidence_correct?: number
   mean_confidence_wrong?: number
+  label?: string
+}
+
+export interface SplitDetails {
+  mode?: string
+  val_session?: string
+  test_sessions?: string[]
   label?: string
 }
 
@@ -55,8 +63,11 @@ export interface SampleSplit {
 export interface MetricsData {
   evaluation_status?: string
   evaluation_label?: string
+  evaluation_mode?: string
   has_own_webcam_test?: boolean
   is_optimistic?: boolean
+  split_details?: SplitDetails
+  samples_per_source?: Record<string, number>
   min_hands_filter?: number
   input_size?: number
   classes?: string[]
@@ -67,11 +78,12 @@ export interface MetricsData {
   test_samples: number
   epochs_trained?: number
   models: {
-    random_forest?: { accuracy: number }
-    hist_gradient_boosting?: { accuracy: number }
-    sklearn_mlp?: { accuracy: number }
+    random_forest?: { accuracy: number; macro_f1?: number }
+    hist_gradient_boosting?: { accuracy: number; macro_f1?: number }
+    sklearn_mlp?: { accuracy: number; macro_f1?: number }
     keras_mlp?: {
       accuracy: number
+      macro_f1?: number
       mean_confidence_correct?: number
       mean_confidence_wrong?: number
     }
@@ -170,6 +182,116 @@ export async function loadStats(): Promise<LoadStatsResult> {
   if (!classes.length) classes = Object.keys(data.per_class).sort()
 
   return { status: 'ok', data, classes, source: 'static' }
+}
+
+export interface ResolvedSplitEvaluation {
+  hasHeldOutTest: boolean
+  isOptimistic: boolean
+  primaryAccuracy: number | undefined
+  primaryMacroF1: number | undefined
+  primarySplitLabel: string
+  primaryTestSamples: number
+  splitMode: string | undefined
+  testSessions: string[]
+  secondaryEval: EvalSummary | null
+  secondaryTitle: string
+  baselineSplitLabel: string
+}
+
+const SAME_SESSION_FALLBACK_LABEL =
+  'same-session split, optimistic, not a real held-out test'
+
+/**
+ * Resolves primary vs secondary evaluation metrics strictly from metrics.json.
+ * Promotes held-out test metrics when test_* sessions exist; otherwise pairs
+ * any same-session accuracy with its evaluation_mode/label field.
+ */
+export function resolveSplitEvaluation(
+  data: MetricsData
+): ResolvedSplitEvaluation {
+  const testSessions = data.split_details?.test_sessions ?? []
+  const hasTestSessionPrefix = testSessions.some((session) =>
+    /^test/i.test(session.trim())
+  )
+  const hasInvalidMode =
+    data.evaluation_mode === 'same_session_split_not_valid'
+  const hasHeldOutTest =
+    !hasInvalidMode &&
+    (hasTestSessionPrefix ||
+      Boolean(data.has_own_webcam_test && !data.is_optimistic))
+
+  const modeLabelFromFile =
+    data.evaluation_label ??
+    data.split_details?.label ??
+    data.evaluation_mode ??
+    data.evaluation_status
+
+  const macroF1Values = Object.values(data.per_class).map((m) => m.f1)
+  const computedMacroF1 = macroF1Values.length
+    ? macroF1Values.reduce((sum, val) => sum + val, 0) / macroF1Values.length
+    : undefined
+
+  if (hasHeldOutTest && data.own_metrics) {
+    const primaryLabel =
+      data.own_metrics.label ?? modeLabelFromFile ?? 'Held-out own webcam sessions'
+    return {
+      hasHeldOutTest: true,
+      isOptimistic: Boolean(data.is_optimistic),
+      primaryAccuracy:
+        data.own_metrics.accuracy ?? data.models.keras_mlp?.accuracy,
+      primaryMacroF1:
+        data.own_metrics.macro_f1 ??
+        data.models.keras_mlp?.macro_f1 ??
+        computedMacroF1,
+      primarySplitLabel: primaryLabel,
+      primaryTestSamples: data.own_metrics.test_samples ?? data.test_samples,
+      splitMode: data.split_details?.mode,
+      testSessions,
+      secondaryEval: data.public_metrics ?? null,
+      secondaryTitle: 'Public dataset split (secondary)',
+      baselineSplitLabel: primaryLabel,
+    }
+  }
+
+  if (data.own_metrics) {
+    const sameSessionLabel = modeLabelFromFile || SAME_SESSION_FALLBACK_LABEL
+    return {
+      hasHeldOutTest: false,
+      isOptimistic: true,
+      primaryAccuracy:
+        data.own_metrics.accuracy ?? data.models.keras_mlp?.accuracy,
+      primaryMacroF1:
+        data.own_metrics.macro_f1 ??
+        data.models.keras_mlp?.macro_f1 ??
+        computedMacroF1,
+      primarySplitLabel:
+        data.own_metrics.label ?? sameSessionLabel,
+      primaryTestSamples: data.own_metrics.test_samples ?? data.test_samples,
+      splitMode: data.split_details?.mode,
+      testSessions,
+      secondaryEval: data.public_metrics ?? null,
+      secondaryTitle: 'Public images baseline (not the deployed model)',
+      baselineSplitLabel: sameSessionLabel,
+    }
+  }
+
+  const fallbackLabel = hasHeldOutTest
+    ? modeLabelFromFile ?? 'Held-out evaluation split'
+    : modeLabelFromFile ?? SAME_SESSION_FALLBACK_LABEL
+
+  return {
+    hasHeldOutTest,
+    isOptimistic: !hasHeldOutTest || Boolean(data.is_optimistic),
+    primaryAccuracy: data.models.keras_mlp?.accuracy,
+    primaryMacroF1: data.models.keras_mlp?.macro_f1 ?? computedMacroF1,
+    primarySplitLabel: fallbackLabel,
+    primaryTestSamples: data.test_samples,
+    splitMode: data.split_details?.mode,
+    testSessions,
+    secondaryEval: data.public_metrics ?? null,
+    secondaryTitle: 'Public images baseline (not the deployed model)',
+    baselineSplitLabel: fallbackLabel,
+  }
 }
 
 export async function loadFigures(): Promise<FigureItem[]> {
