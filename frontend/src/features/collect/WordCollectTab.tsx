@@ -60,18 +60,43 @@ function loadStoredTakes(): StoredWordTake[] {
   try {
     const raw = sessionStorage.getItem(STORAGE_TAKES_KEY)
     if (!raw) return []
-    const parsed = JSON.parse(raw)
+    const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (t): t is StoredWordTake =>
+    const safe: StoredWordTake[] = []
+    for (const t of parsed) {
+      if (
         t &&
-        typeof t.word === 'string' &&
-        typeof t.session_name === 'string' &&
-        t.n_frames === SEQUENCE_LENGTH &&
-        t.frame_dim === FRAME_FEATURE_SIZE &&
-        Array.isArray(t.frames) &&
-        t.frames.length === SEQUENCE_LENGTH
-    )
+        typeof t === 'object' &&
+        !Array.isArray(t) &&
+        typeof (t as StoredWordTake).id === 'number' &&
+        Number.isFinite((t as StoredWordTake).id) &&
+        typeof (t as StoredWordTake).word === 'string' &&
+        typeof (t as StoredWordTake).session_name === 'string' &&
+        (t as StoredWordTake).n_frames === SEQUENCE_LENGTH &&
+        (t as StoredWordTake).frame_dim === FRAME_FEATURE_SIZE &&
+        typeof (t as StoredWordTake).uploaded === 'boolean' &&
+        Array.isArray((t as StoredWordTake).frames) &&
+        (t as StoredWordTake).frames.length === SEQUENCE_LENGTH &&
+        (t as StoredWordTake).frames.every(
+          (frame: unknown) =>
+            Array.isArray(frame) &&
+            frame.length === FRAME_FEATURE_SIZE &&
+            frame.every((v: unknown) => typeof v === 'number' && Number.isFinite(v))
+        )
+      ) {
+        const item = t as StoredWordTake
+        safe.push({
+          id: item.id,
+          word: item.word,
+          session_name: item.session_name,
+          n_frames: item.n_frames,
+          frame_dim: item.frame_dim,
+          frames: item.frames.map((frame) => [...frame]),
+          uploaded: item.uploaded,
+        })
+      }
+    }
+    return safe
   } catch {
     return []
   }
@@ -174,10 +199,11 @@ function drawFrameReplay(
 }
 
 function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replaceAll('"', '""')}"`
+  const formulaSafe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  if (/[",\n\r]/.test(formulaSafe)) {
+    return `"${formulaSafe.replaceAll('"', '""')}"`
   }
-  return value
+  return formulaSafe
 }
 
 export function WordCollectTab() {
@@ -198,6 +224,7 @@ export function WordCollectTab() {
   const [replayFrameIdx, setReplayFrameIdx] = useState<number>(0)
   const [nHands, setNHands] = useState<number>(0)
   const [cameraReady, setCameraReady] = useState<boolean>(false)
+  const [cameraRetryCount, setCameraRetryCount] = useState<number>(0)
   const [lastError, setLastError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string>('Ready to record takes')
   const [uploadProgress, setUploadProgress] = useState<string | null>(null)
@@ -255,9 +282,23 @@ export function WordCollectTab() {
     let active = true
     let stream: MediaStream | null = null
     let lastVideoTime = -1
+    let stoppedByHidden = false
+    let failed = false
+
+    const stopMediaTracks = () => {
+      cancelAnimationFrame(animFrameRef.current)
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop())
+        stream = null
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null
+      }
+    }
 
     async function init() {
       if (!navigator.mediaDevices?.getUserMedia) {
+        failed = true
         setLastError('Camera API is not supported in this browser or context.')
         return
       }
@@ -363,20 +404,54 @@ export function WordCollectTab() {
         animFrameRef.current = requestAnimationFrame(loop)
       } catch (err) {
         if (!active) return
+        failed = true
+        stopMediaTracks()
         setLastError(getCameraErrorMessage(err))
       }
     }
 
-    init()
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (active && !failed) {
+          active = false
+          stoppedByHidden = true
+          if (phaseRef.current === 'countdown' || phaseRef.current === 'capturing') {
+            captureFramesRef.current = []
+            captureHandsRef.current = 0
+            setCapturedCount(0)
+            phaseRef.current = 'idle'
+            setPhase('idle')
+          }
+          setCameraReady(false)
+          stopMediaTracks()
+        }
+      } else if (stoppedByHidden) {
+        stoppedByHidden = false
+        setCameraRetryCount((c) => c + 1)
+      }
+    }
+
+    const onPageHide = () => {
+      active = false
+      stopMediaTracks()
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', onPageHide)
+
+    if (document.hidden) {
+      stoppedByHidden = true
+    } else {
+      void init()
+    }
 
     return () => {
       active = false
-      cancelAnimationFrame(animFrameRef.current)
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop())
-      }
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', onPageHide)
+      stopMediaTracks()
     }
-  }, [])
+  }, [cameraRetryCount])
 
   useEffect(() => {
     if (phase !== 'countdown') return

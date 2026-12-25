@@ -1,3 +1,4 @@
+import hashlib
 import math
 import urllib.request
 from pathlib import Path
@@ -14,14 +15,31 @@ MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 )
+MODEL_SHA256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "hand_landmarker.task"
+
+
+def _verify_sha256(file_path: Path, expected_hex: str) -> None:
+    digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+    if digest != expected_hex:
+        raise ValueError(
+            f"SHA-256 mismatch for {file_path}: expected {expected_hex}, got {digest}"
+        )
 
 
 def ensure_hand_landmarker_model(model_path: Path = DEFAULT_MODEL_PATH) -> Path:
     if model_path.exists():
+        _verify_sha256(model_path, MODEL_SHA256)
         return model_path
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    urllib.request.urlretrieve(MODEL_URL, model_path)
+    tmp_path = model_path.with_suffix(".task.tmp")
+    try:
+        urllib.request.urlretrieve(MODEL_URL, tmp_path)
+        _verify_sha256(tmp_path, MODEL_SHA256)
+        tmp_path.replace(model_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
     return model_path
 
 

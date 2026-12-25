@@ -25,8 +25,10 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = [
     h.strip()
     for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
-    if h.strip()
+    if h.strip() and h.strip() != '*'
 ]
+if not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
 # Tokens for API access
 EXPORT_TOKEN = os.getenv('EXPORT_TOKEN')
@@ -46,6 +48,8 @@ MIDDLEWARE = [
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
+    'django.middleware.csrf.CsrfViewMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
 ROOT_URLCONF = 'core.urls'
@@ -53,6 +57,27 @@ ROOT_URLCONF = 'core.urls'
 TEMPLATES = []
 
 WSGI_APPLICATION = 'core.wsgi.application'
+
+# Security headers & HTTPS enforcement in non-debug deployments
+X_FRAME_OPTIONS = 'DENY'
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'no-referrer'
+
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = (not RUNNING_TESTS) and (
+        os.getenv('SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1', 'yes')
+    )
+    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_HTTPONLY = True
+    CSRF_COOKIE_SECURE = True
+
+# Request payload ceiling (caps bulk static/sequence JSON uploads cleanly)
+MAX_API_BODY_BYTES = int(os.getenv('MAX_API_BODY_BYTES', str(5 * 1024 * 1024)))
+DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_API_BODY_BYTES
 
 # Database: Postgres via DATABASE_URL in production, SQLite fallback for local dev
 DATABASES = {
@@ -81,15 +106,26 @@ REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
     ],
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'api.throttles.TokenRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': os.getenv('DRF_THROTTLE_ANON', '120/min'),
+        'token': os.getenv('DRF_THROTTLE_TOKEN', '240/min'),
+        'write_anon': os.getenv('DRF_THROTTLE_WRITE_ANON', '30/min'),
+        'write_token': os.getenv('DRF_THROTTLE_WRITE_TOKEN', '120/min'),
+    },
 }
 
+CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOWED_ORIGINS = [
     o.strip()
     for o in os.getenv(
         'CORS_ALLOWED_ORIGINS',
         'http://localhost:5173,http://127.0.0.1:5173',
     ).split(',')
-    if o.strip()
+    if o.strip() and o.strip() != '*'
 ]
 CSRF_TRUSTED_ORIGINS = [
     o.strip()
@@ -97,9 +133,19 @@ CSRF_TRUSTED_ORIGINS = [
         'CSRF_TRUSTED_ORIGINS',
         'http://localhost:5173,http://127.0.0.1:5173',
     ).split(',')
-    if o.strip()
+    if o.strip() and o.strip() != '*'
 ]
-CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_CREDENTIALS = False
+CORS_ALLOW_HEADERS = [
+    'accept',
+    'authorization',
+    'content-type',
+    'origin',
+    'x-csrftoken',
+    'x-export-token',
+    'x-requested-with',
+    'x-write-token',
+]
 
 # Feature validation
 EXPECTED_FEATURE_COUNT = int(os.getenv('EXPECTED_FEATURE_COUNT', '131'))

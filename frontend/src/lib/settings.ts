@@ -23,46 +23,102 @@ export const DEFAULT_SETTINGS: AppSettings = {
 const SETTINGS_KEY = 'signsetu_settings_v1'
 const ONBOARDING_KEY = 'signsetu_onboarding_dismissed_v1'
 
+const ALLOWED_VOICE_LANGS = new Set(['en-IN', 'en-US', 'en-GB', 'hi-IN'])
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function clampFiniteNumber(
+  rawObj: Record<string, unknown>,
+  key: string,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (!Object.prototype.hasOwnProperty.call(rawObj, key)) return fallback
+  const value = rawObj[key]
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, value))
+}
+
+function readBoolean(
+  rawObj: Record<string, unknown>,
+  key: string,
+  fallback: boolean
+): boolean {
+  if (!Object.prototype.hasOwnProperty.call(rawObj, key)) return fallback
+  const value = rawObj[key]
+  return typeof value === 'boolean' ? value : fallback
+}
+
+export function parseSettingsJson(raw: string | null | undefined): AppSettings {
+  if (!raw || typeof raw !== 'string') return { ...DEFAULT_SETTINGS }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...DEFAULT_SETTINGS }
+    }
+
+    // Copy only allowlisted own properties into a prototype-free dict to ignore
+    // unknown keys and prevent __proto__/constructor/prototype tampering.
+    const clean = Object.create(null) as Record<string, unknown>
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(k)) continue
+      if (Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, k)) {
+        clean[k] = v
+      }
+    }
+
+    const rawLang = Object.prototype.hasOwnProperty.call(clean, 'voiceLang')
+      ? clean.voiceLang
+      : undefined
+    const voiceLang =
+      typeof rawLang === 'string' && ALLOWED_VOICE_LANGS.has(rawLang.trim())
+        ? rawLang.trim()
+        : DEFAULT_SETTINGS.voiceLang
+
+    return {
+      letterConfidenceThreshold: clampFiniteNumber(
+        clean,
+        'letterConfidenceThreshold',
+        0.5,
+        0.95,
+        DEFAULT_SETTINGS.letterConfidenceThreshold
+      ),
+      letterHoldMs: clampFiniteNumber(
+        clean,
+        'letterHoldMs',
+        300,
+        1500,
+        DEFAULT_SETTINGS.letterHoldMs
+      ),
+      wordConfidenceThreshold: clampFiniteNumber(
+        clean,
+        'wordConfidenceThreshold',
+        0.5,
+        0.95,
+        DEFAULT_SETTINGS.wordConfidenceThreshold
+      ),
+      mirrorView: readBoolean(clean, 'mirrorView', DEFAULT_SETTINGS.mirrorView),
+      voiceEnabled: readBoolean(
+        clean,
+        'voiceEnabled',
+        DEFAULT_SETTINGS.voiceEnabled
+      ),
+      voiceLang,
+      showLandmarks: readBoolean(
+        clean,
+        'showLandmarks',
+        DEFAULT_SETTINGS.showLandmarks
+      ),
+      showDebug: readBoolean(clean, 'showDebug', DEFAULT_SETTINGS.showDebug),
+    }
+  } catch {
+    return { ...DEFAULT_SETTINGS }
+  }
+}
+
 export function loadSettings(): AppSettings {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY)
-    if (!raw) return { ...DEFAULT_SETTINGS }
-    const parsed = JSON.parse(raw) as Partial<AppSettings>
-    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_SETTINGS }
-    return {
-      letterConfidenceThreshold:
-        typeof parsed.letterConfidenceThreshold === 'number'
-          ? Math.min(0.95, Math.max(0.5, parsed.letterConfidenceThreshold))
-          : DEFAULT_SETTINGS.letterConfidenceThreshold,
-      letterHoldMs:
-        typeof parsed.letterHoldMs === 'number'
-          ? Math.min(1500, Math.max(300, parsed.letterHoldMs))
-          : DEFAULT_SETTINGS.letterHoldMs,
-      wordConfidenceThreshold:
-        typeof parsed.wordConfidenceThreshold === 'number'
-          ? Math.min(0.95, Math.max(0.5, parsed.wordConfidenceThreshold))
-          : DEFAULT_SETTINGS.wordConfidenceThreshold,
-      mirrorView:
-        typeof parsed.mirrorView === 'boolean'
-          ? parsed.mirrorView
-          : DEFAULT_SETTINGS.mirrorView,
-      voiceEnabled:
-        typeof parsed.voiceEnabled === 'boolean'
-          ? parsed.voiceEnabled
-          : DEFAULT_SETTINGS.voiceEnabled,
-      voiceLang:
-        typeof parsed.voiceLang === 'string' && parsed.voiceLang.trim()
-          ? parsed.voiceLang
-          : DEFAULT_SETTINGS.voiceLang,
-      showLandmarks:
-        typeof parsed.showLandmarks === 'boolean'
-          ? parsed.showLandmarks
-          : DEFAULT_SETTINGS.showLandmarks,
-      showDebug:
-        typeof parsed.showDebug === 'boolean'
-          ? parsed.showDebug
-          : DEFAULT_SETTINGS.showDebug,
-    }
+    return parseSettingsJson(localStorage.getItem(SETTINGS_KEY))
   } catch {
     return { ...DEFAULT_SETTINGS }
   }

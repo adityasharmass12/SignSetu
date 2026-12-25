@@ -69,6 +69,7 @@ class Sample(models.Model):
         return f"Sample {self.label} ({self.n_hands} hands)"
 
     def clean(self):
+        import math
         from django.core.exceptions import ValidationError
         features = self.features
         expected = getattr(settings, 'EXPECTED_FEATURE_COUNT', 131)
@@ -82,9 +83,9 @@ class Sample(models.Model):
             })
 
         for i, v in enumerate(features):
-            if not isinstance(v, (int, float)):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                 raise ValidationError({
-                    'features': f'Feature at index {i} is not a number.'
+                    'features': f'Feature at index {i} must be a finite number.'
                 })
 
     def save(self, *args, **kwargs):

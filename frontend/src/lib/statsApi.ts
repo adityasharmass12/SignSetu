@@ -117,14 +117,21 @@ export interface ApiStats {
 }
 
 export function validateMetricsPayload(data: unknown): data is MetricsData {
-  const d = data as MetricsData
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    return false
+  }
+  const d = data as Record<string, unknown>
   return (
-    d !== null &&
-    typeof d === 'object' &&
-    'train_samples_raw' in d &&
-    'test_samples' in d &&
-    'models' in d &&
-    'per_class' in d
+    typeof d.train_samples_raw === 'number' &&
+    Number.isFinite(d.train_samples_raw) &&
+    typeof d.test_samples === 'number' &&
+    Number.isFinite(d.test_samples) &&
+    d.models !== null &&
+    typeof d.models === 'object' &&
+    !Array.isArray(d.models) &&
+    d.per_class !== null &&
+    typeof d.per_class === 'object' &&
+    !Array.isArray(d.per_class)
   )
 }
 

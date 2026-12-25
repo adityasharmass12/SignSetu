@@ -1,10 +1,8 @@
 """
 Analytics module for SignSetu API.
-Computes aggregated statistics using pandas.
+Computes aggregated statistics via the Django ORM.
 """
-import pandas as pd
-from django.db.models import Count, Avg
-from django.db.models.functions import TruncDate
+from django.db.models import Avg, Count
 
 from .models import Session, Prediction, Feedback, Sample
 

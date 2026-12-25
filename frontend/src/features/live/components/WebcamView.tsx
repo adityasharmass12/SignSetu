@@ -174,6 +174,19 @@ export function WebcamView({
     let lastVideoTime = -1
     let frameCounter = 0
     let fpsWindowStart = performance.now()
+    let stoppedByHidden = false
+    let failed = false
+
+    const stopMediaTracks = () => {
+      cancelAnimationFrame(animationFrameId)
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop())
+        stream = null
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null
+      }
+    }
 
     async function start() {
       setStatus('loading')
@@ -185,6 +198,7 @@ export function WebcamView({
       setFps(0)
 
       if (!navigator.mediaDevices?.getUserMedia) {
+        failed = true
         setErrorCategory('no-camera')
         setStatus('error')
         setErrorMessage('Camera API is not supported in this browser or context.')
@@ -274,10 +288,8 @@ export function WebcamView({
               } catch (err) {
                 if (!active) return
                 active = false
-                cancelAnimationFrame(animationFrameId)
-                if (stream) {
-                  stream.getTracks().forEach((track) => track.stop())
-                }
+                failed = true
+                stopMediaTracks()
                 try {
                   resetHandLandmarker(landmarker)
                 } catch (resetError) {
@@ -336,10 +348,8 @@ export function WebcamView({
       } catch (err) {
         if (!active) return
         active = false
-        cancelAnimationFrame(animationFrameId)
-        if (stream) {
-          stream.getTracks().forEach((track) => track.stop())
-        }
+        failed = true
+        stopMediaTracks()
         const startupError =
           err instanceof StartupError ? err : new StartupError('camera', err)
         const category = classifyErrorCategory(
@@ -356,14 +366,38 @@ export function WebcamView({
       }
     }
 
-    start()
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (active && !failed) {
+          active = false
+          stoppedByHidden = true
+          stopMediaTracks()
+        }
+      } else if (stoppedByHidden) {
+        stoppedByHidden = false
+        setRetryCount((c) => c + 1)
+      }
+    }
+
+    const onPageHide = () => {
+      active = false
+      stopMediaTracks()
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', onPageHide)
+
+    if (document.hidden) {
+      stoppedByHidden = true
+    } else {
+      void start()
+    }
 
     return () => {
       active = false
-      cancelAnimationFrame(animationFrameId)
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop())
-      }
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', onPageHide)
+      stopMediaTracks()
     }
   }, [retryCount])
 

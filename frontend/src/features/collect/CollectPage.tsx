@@ -59,17 +59,41 @@ function loadStoredSamples(): StoredSample[] {
   try {
     const raw = sessionStorage.getItem(STORAGE_SAMPLES_KEY)
     if (!raw) return []
-    const parsed = JSON.parse(raw)
+    const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (s): s is StoredSample =>
+    const safe: StoredSample[] = []
+    for (const s of parsed) {
+      if (
         s &&
-        typeof s.label === 'string' &&
-        typeof s.session_name === 'string' &&
-        typeof s.n_hands === 'number' &&
-        Array.isArray(s.features) &&
-        s.features.length === TOTAL_FEATURE_SIZE
-    )
+        typeof s === 'object' &&
+        !Array.isArray(s) &&
+        typeof (s as StoredSample).id === 'number' &&
+        Number.isFinite((s as StoredSample).id) &&
+        typeof (s as StoredSample).label === 'string' &&
+        typeof (s as StoredSample).session_name === 'string' &&
+        typeof (s as StoredSample).n_hands === 'number' &&
+        Number.isFinite((s as StoredSample).n_hands) &&
+        (s as StoredSample).n_hands >= 0 &&
+        (s as StoredSample).n_hands <= 2 &&
+        typeof (s as StoredSample).uploaded === 'boolean' &&
+        Array.isArray((s as StoredSample).features) &&
+        (s as StoredSample).features.length === TOTAL_FEATURE_SIZE &&
+        (s as StoredSample).features.every(
+          (v: unknown) => typeof v === 'number' && Number.isFinite(v)
+        )
+      ) {
+        const item = s as StoredSample
+        safe.push({
+          id: item.id,
+          label: item.label,
+          session_name: item.session_name,
+          n_hands: item.n_hands,
+          features: [...item.features],
+          uploaded: item.uploaded,
+        })
+      }
+    }
+    return safe
   } catch {
     return []
   }
@@ -121,10 +145,11 @@ function drawOverlay(
 }
 
 function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replaceAll('"', '""')}"`
+  const formulaSafe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  if (/[",\n\r]/.test(formulaSafe)) {
+    return `"${formulaSafe.replaceAll('"', '""')}"`
   }
-  return value
+  return formulaSafe
 }
 
 export function CollectPage() {
@@ -198,6 +223,7 @@ function LetterCollectTab() {
   const [nHands, setNHands] = useState<number>(0)
   const [skippedCount, setSkippedCount] = useState<number>(0)
   const [cameraReady, setCameraReady] = useState<boolean>(false)
+  const [cameraRetryCount, setCameraRetryCount] = useState<number>(0)
   const [lastError, setLastError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string>('Idle')
 
@@ -279,9 +305,23 @@ function LetterCollectTab() {
     let active = true
     let stream: MediaStream | null = null
     let lastVideoTime = -1
+    let stoppedByHidden = false
+    let failed = false
+
+    const stopMediaTracks = () => {
+      cancelAnimationFrame(animationFrameRef.current)
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop())
+        stream = null
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null
+      }
+    }
 
     async function init() {
       if (!navigator.mediaDevices?.getUserMedia) {
+        failed = true
         setLastError('Camera API is not supported in this browser or context.')
         return
       }
@@ -399,20 +439,49 @@ function LetterCollectTab() {
         animationFrameRef.current = requestAnimationFrame(loop)
       } catch (err) {
         if (!active) return
+        failed = true
+        stopMediaTracks()
         setLastError(getCameraErrorMessage(err))
       }
     }
 
-    init()
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (active && !failed) {
+          active = false
+          stoppedByHidden = true
+          isRecordingRef.current = false
+          setIsRecording(false)
+          setCameraReady(false)
+          stopMediaTracks()
+        }
+      } else if (stoppedByHidden) {
+        stoppedByHidden = false
+        setCameraRetryCount((c) => c + 1)
+      }
+    }
+
+    const onPageHide = () => {
+      active = false
+      stopMediaTracks()
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', onPageHide)
+
+    if (document.hidden) {
+      stoppedByHidden = true
+    } else {
+      void init()
+    }
 
     return () => {
       active = false
-      cancelAnimationFrame(animationFrameRef.current)
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop())
-      }
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', onPageHide)
+      stopMediaTracks()
     }
-  }, [flushUnsent, updateSamples])
+  }, [flushUnsent, updateSamples, cameraRetryCount])
 
   useEffect(() => {
     if (!isRecording) {

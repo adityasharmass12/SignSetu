@@ -3,32 +3,45 @@ Views for SignSetu API.
 """
 import csv
 import hmac
-import math
 from django.conf import settings
+from django.core.exceptions import RequestDataTooBig
 from django.db import transaction
 from django.http import HttpResponse
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
 from .models import Session, Prediction, Feedback, Sample, SequenceSample
 from .serializers import (
+    SESSION_NAME_RE,
     SessionSerializer,
     PredictionSerializer,
     FeedbackSerializer,
     SampleSerializer,
-    BulkSampleSerializer,
     SequenceSampleSerializer,
 )
+from .throttles import WriteAnonRateThrottle, WriteTokenRateThrottle
+
+
+def _safe_compare_token(provided, expected):
+    if not expected or not isinstance(provided, str) or not provided:
+        return False
+    try:
+        return hmac.compare_digest(
+            provided.encode('utf-8'),
+            str(expected).encode('utf-8'),
+        )
+    except UnicodeEncodeError:
+        return False
 
 
 def _check_write_token(request):
     write_token = getattr(settings, 'WRITE_TOKEN', None)
     if write_token:
         provided = request.headers.get('X-Write-Token') or request.headers.get('Authorization') or ''
-        if provided.startswith('Bearer '):
+        if isinstance(provided, str) and provided.startswith('Bearer '):
             provided = provided[len('Bearer '):]
-        return hmac.compare_digest(provided, write_token)
+        return _safe_compare_token(provided, write_token)
     # Leave public writes disabled in production (DEBUG=False) unless WRITE_TOKEN is provided.
     return bool(getattr(settings, 'DEBUG', False))
 
@@ -40,8 +53,47 @@ def _check_export_token(request):
     export_token = getattr(settings, 'EXPORT_TOKEN', None)
     if export_token:
         provided = request.headers.get('X-Export-Token') or ''
-        return hmac.compare_digest(provided, export_token)
+        return _safe_compare_token(provided, export_token)
     return False
+
+
+def _body_too_large_response(request):
+    max_bytes = getattr(settings, 'MAX_API_BODY_BYTES', 5 * 1024 * 1024)
+    try:
+        content_len = request.META.get('CONTENT_LENGTH')
+        if content_len and int(content_len) > max_bytes:
+            return Response(
+                {'error': f'Request body exceeds {max_bytes} bytes.'},
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+    except (TypeError, ValueError):
+        pass
+    try:
+        if len(request.body) > max_bytes:
+            return Response(
+                {'error': f'Request body exceeds {max_bytes} bytes.'},
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+    except RequestDataTooBig:
+        return Response(
+            {'error': f'Request body exceeds {max_bytes} bytes.'},
+            status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    return None
+
+
+def _csv_safe(value):
+    if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + value
+    return value
+
+
+def _first_serializer_error(errors):
+    for field, msgs in errors.items():
+        if isinstance(msgs, list) and msgs:
+            return f'{field}: {msgs[0]}'
+        return f'{field}: {msgs}'
+    return 'Invalid payload.'
 
 
 @api_view(['GET'])
@@ -50,18 +102,28 @@ def health_check(request):
 
 
 @api_view(['POST'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def create_session(request):
     if not _check_write_token(request):
         return Response({"error": "Unauthorized write token."}, status=status.HTTP_401_UNAUTHORIZED)
+    too_large = _body_too_large_response(request)
+    if too_large is not None:
+        return too_large
     session = Session.objects.create()
     serializer = SessionSerializer(session)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def log_prediction(request):
     if not _check_write_token(request):
         return Response({"error": "Unauthorized write token."}, status=status.HTTP_401_UNAUTHORIZED)
+    too_large = _body_too_large_response(request)
+    if too_large is not None:
+        return too_large
+    if not isinstance(request.data, dict):
+        return Response({'error': 'Expected JSON object.'}, status=status.HTTP_400_BAD_REQUEST)
     serializer = PredictionSerializer(data=request.data)
     if serializer.is_valid():
         serializer.save()
@@ -70,9 +132,15 @@ def log_prediction(request):
 
 
 @api_view(['POST'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def submit_feedback(request):
     if not _check_write_token(request):
         return Response({"error": "Unauthorized write token."}, status=status.HTTP_401_UNAUTHORIZED)
+    too_large = _body_too_large_response(request)
+    if too_large is not None:
+        return too_large
+    if not isinstance(request.data, dict):
+        return Response({'error': 'Expected JSON object.'}, status=status.HTTP_400_BAD_REQUEST)
     serializer = FeedbackSerializer(data=request.data)
     if serializer.is_valid():
         serializer.save()
@@ -80,69 +148,48 @@ def submit_feedback(request):
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _validate_features(features):
-    expected = getattr(settings, 'EXPECTED_FEATURE_COUNT', 131)
-
-    if not isinstance(features, list):
-        return False, 'Features must be a list of floats.'
-
-    if len(features) != expected:
-        return False, f'Expected {expected} features, got {len(features)}.'
-
-    for i, v in enumerate(features):
-        if not isinstance(v, (int, float)):
-            return False, f'Feature at index {i} is not a number.'
-
-    return True, None
-
-
 @api_view(['POST'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def collect_sample(request):
     if not _check_write_token(request):
         return Response({"error": "Unauthorized write token."}, status=status.HTTP_401_UNAUTHORIZED)
+    too_large = _body_too_large_response(request)
+    if too_large is not None:
+        return too_large
 
     expected_count = getattr(settings, 'EXPECTED_FEATURE_COUNT', 131)
 
-    # Handle both single sample and bulk
+    # Bulk sample creation via strict SampleSerializer allowlist inside transaction
     if isinstance(request.data, list):
         if len(request.data) > 500:
             return Response(
                 {'error': 'Bulk upload limit is 500 samples per request.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        try:
-            with transaction.atomic():
-                samples = []
-                for idx, sample_data in enumerate(request.data):
-                    features = sample_data.get('features', [])
-                    valid, err = _validate_features(features)
-                    if not valid:
-                        return Response(
-                            {'error': f'Sample {idx}: {err}'},
-                            status=status.HTTP_400_BAD_REQUEST
-                        )
-                    samples.append(Sample(
-                        label=sample_data.get('label', ''),
-                        session_name=sample_data.get('session_name', 'default_session'),
-                        n_hands=sample_data.get('n_hands', 0),
-                        features=features,
-                        source=sample_data.get('source', 'browser_collect'),
-                    ))
-                Sample.objects.bulk_create(samples)
+        samples = []
+        for idx, sample_data in enumerate(request.data):
+            if not isinstance(sample_data, dict):
                 return Response(
-                    {'created': len(samples)},
-                    status=status.HTTP_201_CREATED
+                    {'error': f'Sample {idx}: expected JSON object.'},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
-        except Exception as e:
-            return Response(
-                {'error': str(e)},
-                status=status.HTTP_400_BAD_REQUEST
+            serializer = SampleSerializer(
+                data=sample_data,
+                context={'expected_count': expected_count},
             )
+            if not serializer.is_valid():
+                return Response(
+                    {'error': f'Sample {idx}: {_first_serializer_error(serializer.errors)}'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            samples.append(Sample(**serializer.validated_data))
 
-    # Single sample
-    valid, err = _validate_features(request.data.get('features', []))
-    if not valid:
-        return Response({'error': err}, status=status.HTTP_400_BAD_REQUEST)
+        with transaction.atomic():
+            Sample.objects.bulk_create(samples)
+        return Response({'created': len(samples)}, status=status.HTTP_201_CREATED)
+
+    if not isinstance(request.data, dict):
+        return Response({'error': 'Expected JSON object or list.'}, status=status.HTTP_400_BAD_REQUEST)
 
     serializer = SampleSerializer(data=request.data, context={'expected_count': expected_count})
     if serializer.is_valid():
@@ -152,6 +199,7 @@ def collect_sample(request):
 
 
 @api_view(['GET'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def export_samples(request):
     if not _check_export_token(request):
         return Response({'error': 'Export not allowed without debug mode or valid EXPORT_TOKEN.'}, status=status.HTTP_403_FORBIDDEN)
@@ -171,13 +219,14 @@ def export_samples(request):
     for s in samples:
         features = s['features']
         if isinstance(features, list) and len(features) == expected_count:
-            row = [s['label'], s['session_name'], s['n_hands']] + features
+            row = [_csv_safe(s['label']), _csv_safe(s['session_name']), s['n_hands']] + features
             writer.writerow(row)
 
     return response
 
 
 @api_view(['DELETE'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def delete_last_samples(request):
     if not _check_write_token(request):
         return Response({"error": "Unauthorized write token."}, status=status.HTTP_401_UNAUTHORIZED)
@@ -192,8 +241,12 @@ def delete_last_samples(request):
 
     qs = Sample.objects.all()
     session_name = request.query_params.get('session_name')
-    if session_name:
-        qs = qs.filter(session_name=session_name)
+    if session_name is not None:
+        cleaned_session = session_name.strip()
+        if cleaned_session and not SESSION_NAME_RE.fullmatch(cleaned_session):
+            return Response({'error': 'Invalid session_name format.'}, status=status.HTTP_400_BAD_REQUEST)
+        if cleaned_session:
+            qs = qs.filter(session_name=cleaned_session)
 
     ids = list(
         qs.order_by('-created_at', '-id')
@@ -210,42 +263,14 @@ def delete_last_samples(request):
     )
 
 
-def _validate_sequence_payload(item):
-    expected_frames = getattr(settings, 'EXPECTED_SEQUENCE_FRAMES', 30)
-    expected_dim = getattr(settings, 'EXPECTED_SEQUENCE_DIM', 135)
-
-    word = item.get('word')
-    session_name = item.get('session_name')
-    if not isinstance(word, str) or not word.strip():
-        return False, 'Missing or empty word.'
-    if not isinstance(session_name, str) or not session_name.strip():
-        return False, 'Missing or empty session_name.'
-
-    n_frames = item.get('n_frames')
-    frame_dim = item.get('frame_dim')
-    if isinstance(n_frames, bool) or n_frames != expected_frames:
-        return False, f'Expected n_frames={expected_frames}, got {n_frames}.'
-    if isinstance(frame_dim, bool) or frame_dim != expected_dim:
-        return False, f'Expected frame_dim={expected_dim}, got {frame_dim}.'
-
-    frames = item.get('frames')
-    if not isinstance(frames, list) or len(frames) != expected_frames:
-        return False, f'Expected {expected_frames} frames.'
-
-    for t, frame in enumerate(frames):
-        if not isinstance(frame, list) or len(frame) != expected_dim:
-            return False, f'Frame {t}: expected {expected_dim} floats.'
-        for j, v in enumerate(frame):
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-                return False, f'Frame {t}, index {j}: value must be a finite float.'
-
-    return True, None
-
-
 @api_view(['POST'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def collect_sequence(request):
     if not _check_write_token(request):
         return Response({"error": "Unauthorized write token."}, status=status.HTTP_401_UNAUTHORIZED)
+    too_large = _body_too_large_response(request)
+    if too_large is not None:
+        return too_large
 
     if isinstance(request.data, list):
         if len(request.data) > 100:
@@ -253,36 +278,27 @@ def collect_sequence(request):
                 {'error': 'Bulk upload limit is 100 sequence takes per request.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        objs = []
+        for idx, item in enumerate(request.data):
+            if not isinstance(item, dict):
+                return Response(
+                    {'error': f'Take {idx}: expected JSON object.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            serializer = SequenceSampleSerializer(data=item)
+            if not serializer.is_valid():
+                return Response(
+                    {'error': f'Take {idx}: {_first_serializer_error(serializer.errors)}'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            objs.append(SequenceSample(**serializer.validated_data))
+
         with transaction.atomic():
-            objs = []
-            for idx, item in enumerate(request.data):
-                if not isinstance(item, dict):
-                    return Response(
-                        {'error': f'Take {idx}: expected JSON object.'},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-                valid, err = _validate_sequence_payload(item)
-                if not valid:
-                    return Response(
-                        {'error': f'Take {idx}: {err}'},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-                objs.append(SequenceSample(
-                    word=item['word'].strip(),
-                    session_name=item['session_name'].strip(),
-                    n_frames=item['n_frames'],
-                    frame_dim=item['frame_dim'],
-                    frames=item['frames'],
-                ))
             SequenceSample.objects.bulk_create(objs)
-            return Response({'created': len(objs)}, status=status.HTTP_201_CREATED)
+        return Response({'created': len(objs)}, status=status.HTTP_201_CREATED)
 
     if not isinstance(request.data, dict):
         return Response({'error': 'Expected JSON object or list.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    valid, err = _validate_sequence_payload(request.data)
-    if not valid:
-        return Response({'error': err}, status=status.HTTP_400_BAD_REQUEST)
 
     serializer = SequenceSampleSerializer(data=request.data)
     if serializer.is_valid():
@@ -292,6 +308,7 @@ def collect_sequence(request):
 
 
 @api_view(['GET'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def export_sequences(request):
     if not _check_export_token(request):
         return Response({'error': 'Export not allowed without debug mode or valid EXPORT_TOKEN.'}, status=status.HTTP_403_FORBIDDEN)
@@ -323,12 +340,13 @@ def export_sequences(request):
             for f in frames:
                 flat.extend(f)
             if len(flat) == total_cols:
-                writer.writerow([take['word'], take['session_name'], take['n_frames']] + flat)
+                writer.writerow([_csv_safe(take['word']), _csv_safe(take['session_name']), take['n_frames']] + flat)
 
     return response
 
 
 @api_view(['DELETE'])
+@throttle_classes([WriteAnonRateThrottle, WriteTokenRateThrottle])
 def delete_last_sequences(request):
     if not _check_write_token(request):
         return Response({"error": "Unauthorized write token."}, status=status.HTTP_401_UNAUTHORIZED)
@@ -343,8 +361,12 @@ def delete_last_sequences(request):
 
     qs = SequenceSample.objects.all()
     session_name = request.query_params.get('session_name')
-    if session_name:
-        qs = qs.filter(session_name=session_name)
+    if session_name is not None:
+        cleaned_session = session_name.strip()
+        if cleaned_session and not SESSION_NAME_RE.fullmatch(cleaned_session):
+            return Response({'error': 'Invalid session_name format.'}, status=status.HTTP_400_BAD_REQUEST)
+        if cleaned_session:
+            qs = qs.filter(session_name=cleaned_session)
 
     ids = list(
         qs.order_by('-created_at', '-id')

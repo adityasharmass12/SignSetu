@@ -2,6 +2,8 @@
 Tests for SignSetu API.
 """
 from django.conf import settings
+from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -11,10 +13,14 @@ from .models import Session, Prediction, Feedback, Sample, SequenceSample
 class SignSetuApiTests(APITestCase):
 
     def setUp(self):
+        cache.clear()
         self.expected_features = [0.1] * 131
         settings.DEBUG = True
         settings.WRITE_TOKEN = None
         settings.EXPORT_TOKEN = None
+
+    def tearDown(self):
+        cache.clear()
 
     def test_health_check(self):
         url = reverse('health_check')
@@ -247,7 +253,8 @@ class SignSetuApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['deleted'], 50)
         self.assertEqual(Sample.objects.filter(session_name='session_target').count(), 10)
-        self.assertEqual(Sample.objects.filter(session_name='session_other').count(), 5)
+        deleted_count = Sample.objects.filter(session_name='session_other').count()
+        self.assertEqual(deleted_count, 5)
 
     def _valid_frames(self, fill=0.25):
         return [[fill] * 135 for _ in range(30)]
@@ -380,3 +387,187 @@ class SignSetuApiTests(APITestCase):
         self.assertEqual(resp.data['deleted'], 10)
         self.assertEqual(SequenceSample.objects.filter(session_name='seq_s1').count(), 2)
         self.assertEqual(SequenceSample.objects.filter(session_name='seq_s2').count(), 1)
+
+    def test_all_write_and_export_endpoints_rejected_when_debug_false_without_tokens(self):
+        settings.DEBUG = False
+        settings.WRITE_TOKEN = None
+        settings.EXPORT_TOKEN = None
+        valid_seq = {
+            'word': 'hello',
+            'session_name': 'seq_s1',
+            'n_frames': 30,
+            'frame_dim': 135,
+            'frames': self._valid_frames(),
+        }
+        valid_sample = {
+            'label': 'A',
+            'session_name': 's1',
+            'n_hands': 2,
+            'features': self.expected_features,
+        }
+        self.assertEqual(self.client.post(reverse('create_session')).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.post(reverse('log_prediction'), {}, format='json').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.post(reverse('submit_feedback'), {}, format='json').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.post(reverse('collect_sample'), valid_sample, format='json').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.delete(reverse('delete_last_samples')).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.post(reverse('collect_sequence'), valid_seq, format='json').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.delete(reverse('delete_last_sequences')).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.get(reverse('export_samples')).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get(reverse('export_sequences')).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_non_ascii_token_headers_do_not_crash_with_500(self):
+        settings.DEBUG = False
+        settings.WRITE_TOKEN = 'secret-write'
+        settings.EXPORT_TOKEN = 'secret-export'
+        resp_write = self.client.post(
+            reverse('create_session'),
+            HTTP_X_WRITE_TOKEN='bad-\u00e9-token',
+        )
+        self.assertEqual(resp_write.status_code, status.HTTP_401_UNAUTHORIZED)
+        resp_bearer = self.client.post(
+            reverse('create_session'),
+            HTTP_AUTHORIZATION='Bearer bad-\u00e9-token',
+        )
+        self.assertEqual(resp_bearer.status_code, status.HTTP_401_UNAUTHORIZED)
+        resp_export = self.client.get(
+            reverse('export_samples'),
+            HTTP_X_EXPORT_TOKEN='bad-\u00e9-export',
+        )
+        self.assertEqual(resp_export.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_rejects_malformed_bool_nan_and_disallowed_labels(self):
+        session = Session.objects.create()
+        # Bad label & out-of-range confidence on prediction
+        self.assertEqual(
+            self.client.post(
+                reverse('log_prediction'),
+                {'session': session.id, 'label': 'BAD', 'confidence': 0.8},
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse('log_prediction'),
+                {'session': session.id, 'label': 'A', 'confidence': 1.5},
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        # Disallowed feedback label
+        self.assertEqual(
+            self.client.post(
+                reverse('submit_feedback'),
+                {'predicted_label': 'A', 'correct_label': 'INVALID'},
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        # Bool feature, bad n_hands, disallowed source, formula session_name, non-dict bulk element
+        bad_features = list(self.expected_features)
+        bad_features[0] = True
+        self.assertEqual(
+            self.client.post(
+                reverse('collect_sample'),
+                {'label': 'A', 'session_name': 's1', 'n_hands': 1, 'features': bad_features},
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse('collect_sample'),
+                {'label': 'A', 'session_name': '=cmd|calc', 'n_hands': 1, 'features': self.expected_features},
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse('collect_sample'),
+                {'label': 'A', 'session_name': 's1', 'n_hands': 3, 'features': self.expected_features},
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse('collect_sample'),
+                [{'label': 'A', 'session_name': 's1', 'n_hands': 1, 'features': self.expected_features}, 'not-a-dict'],
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(Sample.objects.count(), 0)
+        # Disallowed word in sequence sample
+        self.assertEqual(
+            self.client.post(
+                reverse('collect_sequence'),
+                {
+                    'word': 'not_in_vocab',
+                    'session_name': 'seq_s1',
+                    'n_frames': 30,
+                    'frame_dim': 135,
+                    'frames': self._valid_frames(),
+                },
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    @override_settings(MAX_API_BODY_BYTES=256, DATA_UPLOAD_MAX_MEMORY_SIZE=256)
+    def test_oversized_body_rejected_cleanly(self):
+        payload = '{"label":"A","session_name":"s1","n_hands":1,"features":' + ('[0.1,' * 50) + '0.1]}'
+        resp = self.client.post(
+            reverse('collect_sample'),
+            data=payload,
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        self.assertIn('error', resp.json())
+
+    def test_cors_blocks_foreign_origin_and_allows_configured_origin(self):
+        foreign_resp = self.client.get(
+            reverse('health_check'),
+            HTTP_ORIGIN='https://evil.example',
+        )
+        self.assertEqual(foreign_resp.status_code, status.HTTP_200_OK)
+        self.assertNotIn('Access-Control-Allow-Origin', foreign_resp)
+
+        preflight_foreign = self.client.options(
+            reverse('collect_sample'),
+            HTTP_ORIGIN='https://evil.example',
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST',
+        )
+        self.assertNotIn('Access-Control-Allow-Origin', preflight_foreign)
+
+        allowed_resp = self.client.get(
+            reverse('health_check'),
+            HTTP_ORIGIN='http://localhost:5173',
+        )
+        self.assertEqual(allowed_resp.get('Access-Control-Allow-Origin'), 'http://localhost:5173')
+        self.assertNotIn('Access-Control-Allow-Credentials', allowed_resp)
+
+    def test_write_endpoint_rate_limiting_anon_and_per_token(self):
+        from api.throttles import WriteAnonRateThrottle, WriteTokenRateThrottle
+
+        orig_anon = WriteAnonRateThrottle.THROTTLE_RATES.copy()
+        try:
+            WriteAnonRateThrottle.THROTTLE_RATES['write_anon'] = '2/min'
+            WriteTokenRateThrottle.THROTTLE_RATES['write_token'] = '2/min'
+            settings.DEBUG = True
+            settings.WRITE_TOKEN = 'token-one'
+            url = reverse('create_session')
+
+            self.assertEqual(self.client.post(url, HTTP_X_WRITE_TOKEN='token-one').status_code, status.HTTP_201_CREATED)
+            self.assertEqual(self.client.post(url, HTTP_X_WRITE_TOKEN='token-one').status_code, status.HTTP_201_CREATED)
+            self.assertEqual(self.client.post(url, HTTP_X_WRITE_TOKEN='token-one').status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+            # Same IP without token is blocked separately by write_anon
+            cache.clear()
+            self.assertEqual(self.client.post(url).status_code, status.HTTP_401_UNAUTHORIZED)
+            self.assertEqual(self.client.post(url).status_code, status.HTTP_401_UNAUTHORIZED)
+            self.assertEqual(self.client.post(url).status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        finally:
+            WriteAnonRateThrottle.THROTTLE_RATES = orig_anon
+            WriteTokenRateThrottle.THROTTLE_RATES = orig_anon

@@ -1439,8 +1439,8 @@ def main() -> None:
             for k, v in ablation_reports.items()
         },
         "onnx_export": {
-            "model_path": str(FRONTEND_MODEL_DIR / "model.onnx"),
-            "backup_dir": str(BACKUP_DIR),
+            "model_path": (FRONTEND_MODEL_DIR / "model.onnx").relative_to(REPO_ROOT).as_posix(),
+            "backup_dir": BACKUP_DIR.relative_to(REPO_ROOT).as_posix(),
             "replaced_frontend_model": replaced_frontend_onnx,
             "input_size": TOTAL_FEATURE_SIZE,
             "onnxruntime_max_abs_diff": onnx_max_diff,

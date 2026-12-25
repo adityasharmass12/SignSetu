@@ -33,7 +33,12 @@ backend/*.log
 
 # Secrets and credentials
 .env
-.env.local
+.env.*
+backend/.env
+backend/.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
 kaggle.json
 
 # OS
