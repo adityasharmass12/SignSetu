@@ -2,7 +2,7 @@
 
 Real time Indian Sign Language (ISL) recognition in the browser, converting webcam hand signs into text and speech with zero video leaving the user's device. SignSetu is built as a solo project.
 
-Many deaf and hard-of-hearing signers face daily friction when interacting with people who do not know ISL. SignSetu is a lightweight, privacy-first web tool that recognizes static ISL letters directly from a standard laptop or phone webcam using in-browser hand landmark tracking and ONNX inference. An experimental Words mode for dynamic two-hand signs exists in the code but is not shipped yet.
+Many deaf and hard of hearing signers face daily friction when interacting with people who do not know ISL. SignSetu is a lightweight, privacy first web tool that recognizes static ISL letters directly from a standard laptop or phone webcam using in-browser hand landmark tracking and ONNX inference. An experimental Words mode for dynamic two-hand signs exists in the code but is not shipped yet.
 
 <!-- TODO: add a hero screenshot or GIF here, e.g. ![SignSetu Live demo](docs/screenshots/live.gif) -->
 
