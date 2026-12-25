@@ -1,3 +1,5 @@
+# Optional Render blueprint for the Django backend.
+# backend/ and ml/ are never imported or deployed on Vercel (Root Directory = frontend).
 services:
   - type: web
     name: signsetu-backend

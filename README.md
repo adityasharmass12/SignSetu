@@ -122,6 +122,9 @@ Build flags live in [frontend/src/config/flags.ts](frontend/src/config/flags.ts)
 - Public static assets not used by production (such as `public/reports/`, `public/model_seq/` when Words is off, `favicon.svg`, and unreferenced `public/brand/` variants) stay in the repo and are excluded from `dist/` during build by [frontend/vite.config.ts](frontend/vite.config.ts).
 
 ### 2. ML Pipeline (venv, extract, train, export)
+
+Note: `ml/` and `backend/` are never imported or deployed on Vercel (Vercel deploys only `frontend/`). Trained letter weights are committed under [frontend/public/model/](frontend/public/model/).
+
 ```powershell
 python -m venv ml\venv
 ml\venv\Scripts\python.exe -m pip install -r ml\requirements.txt
@@ -142,7 +145,7 @@ ml\venv\Scripts\python.exe ml\train_sequence.py
 
 ### Backend (optional, not deployed)
 
-Vercel deploys only `frontend/` as a static Vite site (set **Root Directory** to `frontend`). The Django backend in `backend/` is optional for local collection/stats and is not deployed on Vercel. If you host it separately on Render, set the Render **Blueprint Path** to `deploy/render.yaml`.
+Vercel deploys only `frontend/` as a static Vite site (set **Root Directory** to `frontend`). Neither `backend/` nor `ml/` is ever imported or deployed on Vercel. The Django backend in `backend/` is optional for local collection/stats; if you host it separately on Render, set the Render **Blueprint Path** to `deploy/render.yaml` (`backend/runtime.txt` and `deploy/render.yaml` both pin Python `3.11.9`).
 
 ```powershell
 python -m venv backend\venv
