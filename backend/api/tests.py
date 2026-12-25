@@ -571,3 +571,25 @@ class SignSetuApiTests(APITestCase):
         finally:
             WriteAnonRateThrottle.THROTTLE_RATES = orig_anon
             WriteTokenRateThrottle.THROTTLE_RATES = orig_anon
+
+    def test_vercel_env_hosts_and_origins_extraction(self):
+        import os
+        from unittest.mock import patch
+        from core.settings import _extract_vercel_endpoints
+
+        with patch.dict(
+            os.environ,
+            {
+                'VERCEL_URL': 'preview-123.vercel.app',
+                'VERCEL_BRANCH_URL': '*.vercel.app',
+                'VERCEL_PROJECT_PRODUCTION_URL': 'https://signsetu.vercel.app/ignored-path',
+            },
+            clear=False,
+        ):
+            hosts, origins = _extract_vercel_endpoints()
+
+        self.assertEqual(hosts, ['preview-123.vercel.app', 'signsetu.vercel.app'])
+        self.assertEqual(
+            origins,
+            ['https://preview-123.vercel.app', 'https://signsetu.vercel.app'],
+        )

@@ -85,6 +85,11 @@ export default defineConfig(({ mode }) => {
   const devTools =
     mode === 'development' &&
     (process.env.VITE_DEV_TOOLS ?? env.VITE_DEV_TOOLS) !== 'false'
+  const devApiProxyTarget =
+    process.env.BACKEND_URL ||
+    process.env.VITE_API_PROXY_TARGET ||
+    env.VITE_API_PROXY_TARGET ||
+    'http://127.0.0.1:8000'
 
   return {
     plugins: [
@@ -97,6 +102,14 @@ export default defineConfig(({ mode }) => {
         includeAllBrand: devTools,
       }),
     ],
+    server: {
+      proxy: {
+        '/api': {
+          target: devApiProxyTarget,
+          changeOrigin: true,
+        },
+      },
+    },
     build: {
       copyPublicDir: false,
     },

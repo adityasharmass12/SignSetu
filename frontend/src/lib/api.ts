@@ -1,10 +1,11 @@
 import type { AxiosRequestConfig } from "axios";
 import axios from "axios";
 import React from "react";
+import { buildApiUrl, resolveApiConfig } from "./apiConfig";
 
-const ENV_API_URL = (import.meta.env.VITE_API_URL ?? "").trim();
-const API_BASE_URL = ENV_API_URL || (import.meta.env.DEV ? "http://localhost:8000" : "");
-export const BACKEND_ENABLED = API_BASE_URL.length > 0;
+const API_CONFIG = resolveApiConfig(import.meta.env.VITE_API_URL, import.meta.env.DEV);
+const API_BASE_URL = API_CONFIG.baseUrl;
+export const BACKEND_ENABLED = API_CONFIG.enabled;
 
 export const api = axios.create({
   baseURL: API_BASE_URL || undefined,
@@ -67,7 +68,7 @@ export function useBackendStatus() {
   const probe = React.useCallback(async (): Promise<BackendStatus> => {
     if (!BACKEND_ENABLED || document.hidden) return "offline";
     try {
-      const res = await fetch(`${API_BASE_URL}/api/health/`, {
+      const res = await fetch(buildApiUrl(API_BASE_URL, "/api/health/"), {
         method: "GET",
         headers: { Accept: "application/json" },
       });
@@ -152,6 +153,7 @@ export async function apiCollectSamplesBulk(samples: Omit<Sample, "id" | "create
 }
 
 export async function apiExportSamplesCSV(): Promise<string | null> {
+  if (!BACKEND_ENABLED) return null;
   try {
     const res = await api.get<string>("/api/samples/export/", {
       responseType: "text",
@@ -194,6 +196,7 @@ export async function apiCollectSequencesBulk(
 }
 
 export async function apiExportSequencesCSV(): Promise<string | null> {
+  if (!BACKEND_ENABLED) return null;
   try {
     const res = await api.get<string>("/api/sequences/export/", {
       responseType: "text",

@@ -4,6 +4,7 @@ Django settings for SignSetu project.
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 import dj_database_url
 
@@ -22,11 +23,41 @@ if not SECRET_KEY:
             'SECRET_KEY environment variable is required when DEBUG is False.'
         )
 
-ALLOWED_HOSTS = [
-    h.strip()
-    for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
-    if h.strip() and h.strip() != '*'
-]
+def _extract_vercel_endpoints():
+    """Extract safe hostnames and HTTPS origins from Vercel runtime env vars."""
+    hosts = []
+    origins = []
+    for var_name in (
+        'VERCEL_URL',
+        'VERCEL_BRANCH_URL',
+        'VERCEL_PROJECT_PRODUCTION_URL',
+    ):
+        raw = os.getenv(var_name, '').strip()
+        if not raw or '*' in raw:
+            continue
+        candidate = raw if '://' in raw else f'https://{raw}'
+        parsed = urlparse(candidate)
+        if not parsed.hostname or '*' in parsed.hostname:
+            continue
+        scheme = parsed.scheme if parsed.scheme in ('http', 'https') else 'https'
+        if parsed.hostname not in hosts:
+            hosts.append(parsed.hostname)
+        origin = f'{scheme}://{parsed.netloc}'
+        if origin not in origins:
+            origins.append(origin)
+    return hosts, origins
+
+
+_VERCEL_HOSTS, _VERCEL_ORIGINS = _extract_vercel_endpoints()
+
+ALLOWED_HOSTS = list(dict.fromkeys([
+    *[
+        h.strip()
+        for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+        if h.strip() and h.strip() != '*'
+    ],
+    *_VERCEL_HOSTS,
+]))
 if not ALLOWED_HOSTS:
     ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
@@ -38,6 +69,7 @@ WRITE_TOKEN = os.getenv('WRITE_TOKEN')
 INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.auth',
+    'django.contrib.staticfiles',
     'rest_framework',
     'corsheaders',
     'api',
@@ -118,23 +150,27 @@ REST_FRAMEWORK = {
     },
 }
 
+_DEFAULT_DEV_ORIGINS = (
+    'http://localhost:5173,http://127.0.0.1:5173,'
+    'http://localhost:3000,http://127.0.0.1:3000'
+)
 CORS_ALLOW_ALL_ORIGINS = False
-CORS_ALLOWED_ORIGINS = [
-    o.strip()
-    for o in os.getenv(
-        'CORS_ALLOWED_ORIGINS',
-        'http://localhost:5173,http://127.0.0.1:5173',
-    ).split(',')
-    if o.strip() and o.strip() != '*'
-]
-CSRF_TRUSTED_ORIGINS = [
-    o.strip()
-    for o in os.getenv(
-        'CSRF_TRUSTED_ORIGINS',
-        'http://localhost:5173,http://127.0.0.1:5173',
-    ).split(',')
-    if o.strip() and o.strip() != '*'
-]
+CORS_ALLOWED_ORIGINS = list(dict.fromkeys([
+    *[
+        o.strip()
+        for o in os.getenv('CORS_ALLOWED_ORIGINS', _DEFAULT_DEV_ORIGINS).split(',')
+        if o.strip() and o.strip() != '*'
+    ],
+    *_VERCEL_ORIGINS,
+]))
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
+    *[
+        o.strip()
+        for o in os.getenv('CSRF_TRUSTED_ORIGINS', _DEFAULT_DEV_ORIGINS).split(',')
+        if o.strip() and o.strip() != '*'
+    ],
+    *_VERCEL_ORIGINS,
+]))
 CORS_ALLOW_CREDENTIALS = False
 CORS_ALLOW_HEADERS = [
     'accept',
