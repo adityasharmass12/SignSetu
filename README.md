@@ -140,7 +140,10 @@ ml\venv\Scripts\python.exe ml\train_sequence.py
 - **Promotion guard:** the training pipeline will not replace the deployed model in `frontend/public/model/` unless real held-out `val_*` and `test_*` sessions are present. Without them the model stays unchanged, so an optimistic same-session score can never be shipped as a real result.
 - Choose settings (architecture, dropout, sample weights, augmentation, data mix) on the validation session only, and evaluate the final configuration on the test session once.
 
-### 3. Optional Django Backend
+### Backend (optional, not deployed)
+
+Vercel deploys only `frontend/` as a static Vite site (set **Root Directory** to `frontend`). The Django backend in `backend/` is optional for local collection/stats and is not deployed on Vercel. If you host it separately on Render, set the Render **Blueprint Path** to `deploy/render.yaml`.
+
 ```powershell
 python -m venv backend\venv
 backend\venv\Scripts\python.exe -m pip install -r backend\requirements.txt

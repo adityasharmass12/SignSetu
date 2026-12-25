@@ -1,0 +1,12 @@
+# Ignore non-frontend directories even if imported from repo root
+backend/
+ml/
+docs/
+deploy/
+venv/
+.venv/
+data/
+models/
+POWERSHELL_COMMANDS.md
+*.h5
+*.keras
